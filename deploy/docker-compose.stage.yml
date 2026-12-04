@@ -35,6 +35,8 @@ services:
     build:
       context: https://github.com/liechtjc/adam-rms.git#${GIT_BRANCH:-stage}
       dockerfile: Dockerfile
+    # Rebuild on every redeploy, otherwise an existing image can be reused
+    pull_policy: build
     container_name: ${COMPOSE_PROJECT_NAME:-adamrms-dev}-app
     networks:
       - internal-net
@@ -50,6 +52,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_PORT: "3306"
       DEV_MODE: "false"
+      # Red warning line across the top of the app, so it is not mistaken for production
+      ENVIRONMENT_LABEL: ${ENVIRONMENT_LABEL:-STAGING}
       CONFIG_ROOTURL: https://${DOMAIN}
       # S3Mock configuration
       CONFIG_AWS_S3_KEY: s3mockAccessKey

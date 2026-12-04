@@ -156,7 +156,7 @@ function assetLatestScan($assetid)
 }
 
 // Setup the "PAGEDATA" array which is used by Twig
-$PAGEDATA = array('CONFIG' => $CONFIG, 'VERSION' => $bCMS->getVersionNumber());
+$PAGEDATA = array('CONFIG' => $CONFIG, 'VERSION' => $bCMS->getVersionNumber(), 'ENVIRONMENT_LABEL' => getenv('ENVIRONMENT_LABEL') ?: false);
 
 // Setup the "MAINTENANCEJOBPRIORITIES" array which is used by Twig
 $GLOBALS['MAINTENANCEJOBPRIORITIES'] = [

@@ -265,6 +265,7 @@ ignoreURLs: ['searchUser.php'] // Ignore user searches
 
 	</head>
 	<body class="hold-transition layout-fixed layout-navbar-fixed control-sidebar-push-slide{% if USERDATA.users_dark_mode %} dark-mode{% endif %}{% if pageConfig.NOMENU %} sidebar-collapse{% endif %}">
+		{% include 'common/twigIncludes/environmentBanner.twig' %}
 		<div class="wrapper">
 			<nav class="main-header navbar navbar-expand {% if USERDATA.users_dark_mode %}navbar-dark{% else %}navbar-white navbar-light{% endif %}">
 				<ul class="navbar-nav">

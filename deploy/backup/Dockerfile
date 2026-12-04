@@ -1,6 +1,7 @@
 # Nightly encrypted database backup for the production stack
-FROM golang:1.23-alpine AS age
-RUN CGO_ENABLED=0 go install filippo.io/age/cmd/age@v1.2.1
+# 1.3.0 or later is needed for post-quantum keys (age1pq1...)
+FROM golang:1.26-alpine AS age
+RUN CGO_ENABLED=0 go install filippo.io/age/cmd/age@v1.4.0
 
 FROM rclone/rclone:1.68 AS rclone
 

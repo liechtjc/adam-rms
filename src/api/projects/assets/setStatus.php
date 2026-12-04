@@ -3,6 +3,13 @@ require_once __DIR__ . '/../../apiHeadSecure.php';
 
 if (!$AUTH->instancePermissionCheck("PROJECTS:PROJECT_ASSETS:EDIT:ASSIGNMENT_STATUS") || !isset($_POST['assetsAssignments_status']) || !(isset($_POST['assetsAssignments_id']) || isset($_POST['projects_id']))) finish(false);
 
+//The project's instance owns the status set, so the status must belong to it
+//Run this before queuing the assignment filter: any pending where() applies to the next query
+$DBLIB->where("assetsAssignmentsStatus_id", $_POST['assetsAssignments_status']);
+$DBLIB->where("instances_id", $AUTH->data['instance']['instances_id']);
+$DBLIB->where("assetsAssignmentsStatus_deleted", 0);
+if (!$DBLIB->getOne("assetsAssignmentsStatus", ["assetsAssignmentsStatus_id"])) finish(false, ["message" => "Status not found", "code" => "STATUSNOTFOUND"]);
+
 if (isset($_POST['assetsAssignments_id'])){
     $DBLIB->where("assetsAssignments_id", $_POST['assetsAssignments_id'], (is_array($_POST['assetsAssignments_id'])? 'IN' : '='));
 } elseif (isset($_POST['projects_id'])) {
@@ -10,12 +17,6 @@ if (isset($_POST['assetsAssignments_id'])){
 } else {
     finish(false);
 }
-
-//The project's instance owns the status set, so the status must belong to it
-$DBLIB->where("assetsAssignmentsStatus_id", $_POST['assetsAssignments_status']);
-$DBLIB->where("instances_id", $AUTH->data['instance']['instances_id']);
-$DBLIB->where("assetsAssignmentsStatus_deleted", 0);
-if (!$DBLIB->getOne("assetsAssignmentsStatus", ["assetsAssignmentsStatus_id"])) finish(false, ["message" => "Status not found", "code" => "STATUSNOTFOUND"]);
 
 $DBLIB->where("assetsAssignments.assetsAssignments_deleted", 0);
 $DBLIB->where("projects.instances_id", $AUTH->data['instance']['instances_id']);

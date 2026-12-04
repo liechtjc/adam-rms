@@ -80,7 +80,7 @@ All custom features go to stage first:
 git checkout stage
 git push origin stage
 ```
-- Triggers automated deployment to staging environment
+- Pushing does not deploy: redeploy the staging stack manually in Portainer ("Pull and redeploy")
 - Test thoroughly before promoting to production
 
 #### Deploy to Production (Live)
@@ -88,18 +88,19 @@ Only after successful testing on stage, promote through a pull request `stage` â
 ```bash
 gh pr create --repo liechtjc/adam-rms --base production --head stage \
   --title "Release: <summary>" --body "<what goes live>"
-# Wait for CI (reviewdog, Docker build), then merge with a merge commit
+# Wait for CI (reviewdog), then merge with a merge commit
 gh pr merge <number> --repo liechtjc/adam-rms --merge
 ```
 - PRs are **only ever opened on `liechtjc/adam-rms`**: `gh` otherwise defaults to the upstream `adam-rms/adam-rms`. Always pass `--repo liechtjc/adam-rms` (and `gh repo set-default liechtjc/adam-rms` once per clone). Never open a PR, issue or comment on upstream.
 - Feature branches still merge directly into `stage` (no PR).
+- Before opening a release PR, bump the version shown in the app footer in `src/version/TAG.txt` and push it to `stage`.
 - Merging does not deploy: redeploy production manually afterwards.
 
 ### Deployment Configuration
 - Docker compose files in `deploy/` directory
   - `deploy/docker-compose.stage.yml` - Staging environment configuration
   - `deploy/docker-compose.prod.yml` - Production environment configuration
-- Automated deployment system watches `stage` and `production` branches
+- Deployment is manual through Portainer: no GitHub Action, webhook or polling deploys `stage` or `production`
 - See DEPLOYMENT_NOTES.md for infrastructure-specific details
 
 ### Branch Naming Conventions

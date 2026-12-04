@@ -79,10 +79,14 @@ In Portainer: Stop stack → Delete volume `db_data` → Redeploy
 
 ## Updating Deployment
 
+Deployment is manual: pushing to a branch does not update the running stack.
+
 1. Push changes to the appropriate branch (`stage` or `production`)
 2. In Portainer, go to your stack
 3. Click **Pull and redeploy**
-4. Check **Re-pull image** to rebuild from latest code
+4. Confirm that your change is live
+
+The stage compose file sets `pull_policy: build`, so the application image is rebuilt on redeploy. The production compose file does not set it yet, so check that a redeploy really picked up the new code.
 
 ## Troubleshooting
 

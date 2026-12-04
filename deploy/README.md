@@ -41,6 +41,7 @@ Set these in Portainer's **Environment variables** section:
 | `DB_USERNAME` | `adamrms` | Database user |
 | `GIT_BRANCH` | `stage` or `production` | Branch to build from |
 | `COMPOSE_PROJECT_NAME` | `adamrms-stage` / `adamrms-prod` | Container name prefix |
+| `ENVIRONMENT_LABEL` | `STAGING` | Label on the red warning line (stage stack only; production shows none) |
 | `MAILPIT_AUTH` | `admin:changeme` | Mailpit UI credentials (stage stack only, format: `user:password`) |
 
 ### 3. Deploy

@@ -78,6 +78,37 @@ Just redeploy - migrations handle schema changes without data loss.
 ### To reset database (destructive):
 In Portainer: Stop stack → Delete volume `db_data` → Redeploy
 
+## Database Backups (production)
+
+The `backup` service dumps the database every night at 02:30 (Europe/Zurich), compresses and encrypts it with [age](https://age-encryption.org), and uploads it to S3. The last 7 encrypted dumps also stay in the `backup_data` volume. Files stored in the application's S3 bucket are **not** included.
+
+| Variable | Description |
+|----------|-------------|
+| `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | Key of a dedicated user that may only `s3:PutObject` into the backup bucket |
+| `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_ENDPOINT` | Backup bucket (not the application's bucket) |
+| `BACKUP_AGE_PUBLIC_KEY` | age public key (`age1...`). Keep the private key outside the server: without it backups cannot be restored |
+| `BACKUP_MAIL_TO`, `BACKUP_MAIL_FROM` | Alert recipient and sender |
+| `BACKUP_SMTP_HOST`, `BACKUP_SMTP_PORT` | SMTP server accepting mail for the recipient without authentication (port defaults to `25`) |
+| `BACKUP_TIME` | Optional, defaults to `02:30` |
+
+An email is sent on every failure, and a summary every Monday. If the summary does not arrive, check the service.
+
+```bash
+docker exec <prefix>-backup backup.sh run       # back up now
+docker exec <prefix>-backup backup.sh summary   # send the summary now (also tests email)
+docker logs <prefix>-backup
+```
+
+### Restore
+
+Download a file from the backup bucket with an admin login, then, on a machine holding the private key:
+
+```bash
+age -d -i key.txt adamrms-YYYYMMDD-HHMMSS.sql.gz.age | gunzip > restore.sql
+```
+
+Import `restore.sql` into an empty database, and delete the file afterwards: it is not encrypted.
+
 ## Updating Deployment
 
 Deployment is manual: pushing to a branch does not update the running stack.
@@ -87,7 +118,7 @@ Deployment is manual: pushing to a branch does not update the running stack.
 3. Click **Pull and redeploy**
 4. Confirm that your change is live
 
-The stage compose file sets `pull_policy: build`, so the application image is rebuilt on redeploy. The production compose file does not set it yet, so check that a redeploy really picked up the new code.
+Both compose files set `pull_policy: build`, so the images are rebuilt on redeploy.
 
 ## Troubleshooting
 

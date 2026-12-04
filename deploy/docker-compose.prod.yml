@@ -9,6 +9,11 @@
 # Optional (have defaults):
 #   DB_DATABASE, DB_USERNAME, GIT_BRANCH
 #
+# Nightly database backup (see deploy/README.md):
+#   BACKUP_S3_ACCESS_KEY, BACKUP_S3_SECRET_KEY, BACKUP_S3_BUCKET,
+#   BACKUP_S3_REGION, BACKUP_S3_ENDPOINT, BACKUP_AGE_PUBLIC_KEY,
+#   BACKUP_MAIL_TO, BACKUP_MAIL_FROM, BACKUP_SMTP_HOST, BACKUP_SMTP_PORT
+#
 # Note: S3 storage is configured via the AdamRMS web UI (Server Settings)
 
 services:
@@ -37,6 +42,8 @@ services:
     build:
       context: https://github.com/liechtjc/adam-rms.git#${GIT_BRANCH:-production}
       dockerfile: Dockerfile
+    # Rebuild on every redeploy, otherwise an existing image can be reused
+    pull_policy: build
     container_name: ${COMPOSE_PROJECT_NAME:-adamrms}-app
     networks:
       - internal-net
@@ -68,10 +75,46 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-adamrms}-secure.tls.certresolver=httpresolver"
       - "traefik.http.services.${COMPOSE_PROJECT_NAME:-adamrms}.loadbalancer.server.port=80"
 
+  backup:
+    build:
+      context: https://github.com/liechtjc/adam-rms.git#${GIT_BRANCH:-production}:deploy/backup
+    pull_policy: build
+    container_name: ${COMPOSE_PROJECT_NAME:-adamrms}-backup
+    networks:
+      - internal-net
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - backup_data:/backups
+    # The MySQL base image declares a data volume that this service does not use
+    tmpfs:
+      - /var/lib/mysql
+    environment:
+      TZ: Europe/Zurich
+      DB_HOSTNAME: db
+      DB_DATABASE: ${DB_DATABASE:-adamrms}
+      DB_USERNAME: ${DB_USERNAME:-adamrms}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PORT: "3306"
+      BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+      BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_AGE_PUBLIC_KEY: ${BACKUP_AGE_PUBLIC_KEY:-}
+      BACKUP_MAIL_TO: ${BACKUP_MAIL_TO:-}
+      BACKUP_MAIL_FROM: ${BACKUP_MAIL_FROM:-}
+      BACKUP_SMTP_HOST: ${BACKUP_SMTP_HOST:-}
+      BACKUP_SMTP_PORT: ${BACKUP_SMTP_PORT:-25}
+      BACKUP_TIME: ${BACKUP_TIME:-02:30}
+
 volumes:
   db_data:
     external: true
     name: ${DB_VOLUME_NAME:-adam-rms_db_data}
+  backup_data:
 
 networks:
   internal-net:

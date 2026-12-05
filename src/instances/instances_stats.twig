@@ -2,7 +2,7 @@
 
 {% block content %}
     <div class="card-columns">
-        {% embed 'assets/widgets/statsWidgetsJS.twig' %}
+        {% embed 'assets/widgets/statsWidgetsJS.twig' with {'keepRemovedWidgets': true} %}
         {% endembed %}
         {% embed 'assets/widgets/inventoryValueGraph.twig' %}
         {% endembed %}
@@ -14,7 +14,16 @@
         {% endembed %}
         {% embed 'assets/widgets/maintenanceOutstanding.twig' %}
         {% endembed %}
-        {% embed 'assets/widgets/myMaintenance.twig' %}
-        {% endembed %}
+    </div>
+    <div class="row">
+        {% for widget in ['projectsToDeliver', 'projectsToReturn', 'projectsFollowUp', 'myMaintenance'] %}
+            <div class="col-lg-12">
+                {% include 'assets/widgets/' ~ widget ~ '.twig' %}
+            </div>
+        {% endfor %}
+        <div class="col-lg-12">
+            {% embed 'assets/widgets/myCalendar.twig' %}
+            {% endembed %}
+        </div>
     </div>
 {% endblock %}

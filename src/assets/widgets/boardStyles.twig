@@ -1,0 +1,19 @@
+<style>
+    .boardCard { border-top: 1px solid #ced4da; }
+    .boardTable { table-layout: fixed; min-width: 1000px; }
+    .boardTable th, .boardTable td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+    .boardTable thead th { padding-top: .2rem; padding-bottom: .2rem; font-size: .85rem; }
+    .boardTable thead .boardTitle { font-size: 1rem; }
+    .boardTable .boardWide { width: 20%; }
+    .boardTable .boardMiddle { width: 165px; }
+    .boardTable .boardLast { width: 170px; }
+    .boardTable .boardNarrowOnly { display: none; }
+    .boardSlot { display: inline-block; width: 72px; }
+    @media (max-width: 1699.98px) {
+        {# Not enough room for the last column: Project Manager goes, the due date moves beside "Overdue" #}
+        .boardTable .boardWide { width: 18%; }
+        .boardTable .boardMiddle { width: 200px; }
+        .boardTable .boardLast { display: none; }
+        .boardTable .boardNarrowOnly { display: inline; }
+    }
+</style>

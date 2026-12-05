@@ -1,0 +1,90 @@
+{% set THISWIDGET = WIDGETS.widget(THISWIDGETNAME, {'instanceid': USERDATA.instance.instances_id}) %}
+
+{% if THISWIDGET.allowed %}
+<div class="card boardCard statsWidget mb-2" data-widgetname="{{ THISWIDGETNAME }}">
+    <div class="card-body table-responsive p-0">
+        {% if THISWIDGET.missing %}
+            <p class="text-warning px-3 pt-1 mb-0">No status called: {{ THISWIDGET.missing|join(', ') }}</p>
+        {% endif %}
+        {# Fixed column widths keep the three project widgets aligned with each other #}
+        <table class="table table-sm projects mb-0 boardTable">
+            {% include 'assets/widgets/boardColumns.twig' %}
+            <thead>
+                {# The title shares its line with the column labels to save height #}
+                <tr>
+                    <th colspan="2" class="pl-3 boardTitle"><a href="{{ CONFIG.ROOTURL }}/project/list.php" title="All projects">{{ title }}</a> <span class="badge badge-secondary ml-1">{{ THISWIDGET.rows|length }}</span></th>
+                    <th>Status</th>
+                    <th>Project</th>
+                    <th>Client</th>
+                    <th>{{ list == 'return' ? 'Return' : 'Pick-up' }}</th>
+                    <th title="Dates assets in use">In use</th>
+                    <th class="boardLast">Project Manager</th>
+                    <th class="text-right p-0 pr-1">
+                        {% if WIDGETS.checkUser(THISWIDGETNAME) %}
+                            <button type="button" class="btn btn-tool removeWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Remove from Dashboard">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        {% else %}
+                            <button type="button" class="btn btn-tool addWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Add to Dashboard">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                        {% endif %}
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for project in THISWIDGET.rows %}
+                {% set useStart = project.projects_dates_deliver_start %}
+                {% set useEnd = project.projects_dates_deliver_end %}
+                {% set date = list == 'return' ? project.projects_dates_use_end : project.projects_dates_use_start %}
+                {% set comments = project.board_comments %}
+                {% set manager = (project.users_name1 ~ ' ' ~ project.users_name2)|trim %}
+                <tr {% if project.board_overdue %}class="table-danger"{% endif %}>
+                    <td class="pl-3">{% if project.board_overdue %}<span class="badge badge-danger">Overdue</span>{% endif %}</td>
+                    <td><a href="{{ CONFIG.ROOTURL }}/project/?id={{ project.projects_id }}">#{{ project.projects_id }}</a></td>
+                    <td>
+                        <span class="badge" style="color: {{ project.projectsStatuses_foregroundColour }}; background-color: {{ project.projectsStatuses_backgroundColour }};">{{ project.projectsStatuses_name }}</span>
+                    </td>
+                    <td title="{{ project.projects_name }}"><a class="text-reset font-weight-bold" href="{{ CONFIG.ROOTURL }}/project/?id={{ project.projects_id }}">{{ project.projects_name }}</a></td>
+                    <td class="text-muted" title="{{ project.clients_name }}">{{ project.clients_name ?: '-' }}</td>
+                    <td>
+                        {# The fixed-width date keeps the comment bubbles aligned from line to line #}
+                        <span class="projectBoardDate"><strong>{{ date|date("d.m.y") }}</strong> {{ date|date("H:i") }}</span>
+                        {% if comments %}
+                            <span class="projectBoardComments text-muted ml-1 px-1" tabindex="0"><i class="far fa-comment"></i> {{ comments.count }}
+                            <div class="projectBoardCommentsContent d-none">
+                                {% for comment in comments.latest %}
+                                    <div class="mb-2">
+                                        <small class="text-muted">{{ comment.timestamp|date("d.m.y H:i") }} {{ comment.author }}</small>
+                                        <div class="projectBoardCommentText">{{ comment.text }}</div>
+                                    </div>
+                                {% endfor %}
+                            </div></span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if not useStart %}
+                            -
+                        {% elseif not useEnd or useStart|date("Y-m-d") == useEnd|date("Y-m-d") %}
+                            {{ useStart|date("d.m.y") }}
+                        {% else %}
+                            <span class="text-nowrap">{{ useStart|date(useStart|date("Y") == useEnd|date("Y") ? "d.m" : "d.m.y") }} –</span> <span class="text-nowrap">{{ useEnd|date("d.m.y") }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-muted boardLast" title="{{ manager }}">{{ manager ?: '-' }}</td>
+                    <td></td>
+                </tr>
+            {% else %}
+                <tr><td colspan="9" class="text-muted pl-3">No projects</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% include 'assets/widgets/boardStyles.twig' %}
+<style>
+    .projectBoardDate { display: inline-block; width: 130px; font-variant-numeric: tabular-nums; }
+    .projectBoardComments { cursor: help; }
+    .projectBoardCommentText { white-space: pre-line; overflow-wrap: break-word; max-height: 6em; overflow: hidden; }
+</style>
+{% endif %}

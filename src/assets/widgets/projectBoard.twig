@@ -2,6 +2,18 @@
 
 {% if THISWIDGET.allowed %}
 <div class="card boardCard statsWidget mb-2" data-widgetname="{{ THISWIDGETNAME }}">
+    {# Outside the table, so it stays in the top right corner when a narrow window scrolls the table sideways #}
+    <div class="boardTool">
+        {% if WIDGETS.checkUser(THISWIDGETNAME) %}
+            <button type="button" class="btn btn-tool removeWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Remove from Dashboard">
+                <i class="fas fa-times"></i>
+            </button>
+        {% else %}
+            <button type="button" class="btn btn-tool addWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Add to Dashboard">
+                <i class="fas fa-plus"></i>
+            </button>
+        {% endif %}
+    </div>
     <div class="card-body table-responsive p-0">
         {% if THISWIDGET.missing %}
             <p class="text-warning px-3 pt-1 mb-0">No status called: {{ THISWIDGET.missing|join(', ') }}</p>
@@ -19,17 +31,7 @@
                     <th>{{ list == 'return' ? 'Return' : 'Pick-up' }}</th>
                     <th title="Dates assets in use">In use</th>
                     <th class="boardLast">Project Manager</th>
-                    <th class="text-right p-0 pr-1">
-                        {% if WIDGETS.checkUser(THISWIDGETNAME) %}
-                            <button type="button" class="btn btn-tool removeWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Remove from Dashboard">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        {% else %}
-                            <button type="button" class="btn btn-tool addWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Add to Dashboard">
-                                <i class="fas fa-plus"></i>
-                            </button>
-                        {% endif %}
-                    </th>
+                    <th></th>{# Space under the hide button #}
                 </tr>
             </thead>
             <tbody>
@@ -46,7 +48,7 @@
                         <span class="badge" style="color: {{ project.projectsStatuses_foregroundColour }}; background-color: {{ project.projectsStatuses_backgroundColour }};">{{ project.projectsStatuses_name }}</span>
                     </td>
                     <td title="{{ project.projects_name }}"><a class="text-reset font-weight-bold" href="{{ CONFIG.ROOTURL }}/project/?id={{ project.projects_id }}">{{ project.projects_name }}</a></td>
-                    <td class="text-muted" title="{{ project.clients_name }}">{{ project.clients_name ?: '-' }}</td>
+                    <td title="{{ project.clients_name }}">{% if project.clients_name %}<a href="{{ CONFIG.ROOTURL }}/project/list.php?client={{ project.clients_id }}">{{ project.clients_name }}</a>{% else %}<span class="text-muted">-</span>{% endif %}</td>
                     <td>
                         {# The fixed-width date keeps the comment bubbles aligned from line to line #}
                         <span class="projectBoardDate"><strong>{{ date|date("d.m.y") }}</strong> {{ date|date("H:i") }}</span>

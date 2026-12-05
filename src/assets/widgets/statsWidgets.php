@@ -219,7 +219,7 @@ class statsWidgets
         $DBLIB->where("projects.instances_id", $arguments['instanceid']);
         $DBLIB->where("projects.projects_deleted", 0);
         $DBLIB->where("projects.projects_archived", 0);
-        $projects = $DBLIB->get("projects", null, ["projects.projects_id", "projects.projects_name", "clients.clients_name", "projects.projects_dates_use_start", "projects.projects_dates_use_end", "projects.projects_dates_deliver_start", "projects.projects_dates_deliver_end", "projectsStatuses.projectsStatuses_name", "projectsStatuses.projectsStatuses_foregroundColour", "projectsStatuses.projectsStatuses_backgroundColour", "users.users_name1", "users.users_name2"]);
+        $projects = $DBLIB->get("projects", null, ["projects.projects_id", "projects.projects_name", "projects.clients_id", "clients.clients_name", "projects.projects_dates_use_start", "projects.projects_dates_use_end", "projects.projects_dates_deliver_start", "projects.projects_dates_deliver_end", "projectsStatuses.projectsStatuses_name", "projectsStatuses.projectsStatuses_foregroundColour", "projectsStatuses.projectsStatuses_backgroundColour", "users.users_name1", "users.users_name2"]);
         $return['rows'] = buildProjectBoard($projects ?: [], $list, time());
         if (!$return['rows']) return $return;
 

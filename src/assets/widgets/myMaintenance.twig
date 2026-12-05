@@ -3,6 +3,18 @@
 
 {% if THISWIDGET.allowed %}
 <div class="card boardCard statsWidget mb-2" data-widgetname="{{ THISWIDGETNAME }}">
+    {# Outside the table, so it stays in the top right corner when a narrow window scrolls the table sideways #}
+    <div class="boardTool">
+        {% if WIDGETS.checkUser(THISWIDGETNAME) %}
+            <button type="button" class="btn btn-tool removeWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Remove from Dashboard">
+                <i class="fas fa-times"></i>
+            </button>
+        {% else %}
+            <button type="button" class="btn btn-tool addWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Add to Dashboard">
+                <i class="fas fa-plus"></i>
+            </button>
+        {% endif %}
+    </div>
     <div class="card-body table-responsive p-0">
         <table class="table table-sm projects mb-0 boardTable">
             {% include 'assets/widgets/boardColumns.twig' %}
@@ -16,17 +28,7 @@
                     <th>Assignee</th>
                     <th><span class="boardNarrowOnly"><span class="boardSlot"></span>Due date</span></th>
                     <th class="boardLast">Due date</th>
-                    <th class="text-right p-0 pr-1">
-                        {% if WIDGETS.checkUser(THISWIDGETNAME) %}
-                            <button type="button" class="btn btn-tool removeWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Remove from Dashboard">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        {% else %}
-                            <button type="button" class="btn btn-tool addWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Add to Dashboard">
-                                <i class="fas fa-plus"></i>
-                            </button>
-                        {% endif %}
-                    </th>
+                    <th></th>{# Space under the hide button #}
                 </tr>
             </thead>
             <tbody>

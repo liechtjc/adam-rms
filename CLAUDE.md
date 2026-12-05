@@ -139,6 +139,7 @@ git push origin stage
 
 # Cleanup
 git branch -d hotfix/critical-issue
+```
 
 ## Development Commands
 
@@ -158,6 +159,21 @@ php vendor/bin/phinx seed:run
 # Install dependencies
 composer install
 ```
+
+## Tests
+
+Test-driven development was started on this fork during the course of development (December 2026). Neither the tests nor this way of working is part of the upstream `adam-rms/adam-rms` project, and older code has no tests.
+
+Tests are plain PHP scripts in `tests/` (no test framework). Each prints `OK`, or the first failure. Run them in the devcontainer (there is no PHP on the host):
+
+```bash
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/projectBoard_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/maintenanceBoard_test.php
+```
+
+- Nothing runs them automatically: run them after changing the code they cover (`src/common/libs/bCMS/projectBoard.php`, `maintenanceBoard.php`)
+- They cover the dashboard list rules only, not templates, database queries or JavaScript
+- For new logic, write the failing test first, and keep the rules in functions that need no database
 
 ## Architecture
 

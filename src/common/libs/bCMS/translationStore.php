@@ -1,0 +1,175 @@
+<?php
+/**
+ * Database access for catalogue translations. Entity-specific names come from
+ * translationEntity(); the rules from translationRules.php. Uses the global $DBLIB.
+ */
+require_once __DIR__ . '/translationEntities.php';
+require_once __DIR__ . '/translationRules.php';
+
+/**
+ * Non-deleted parents, normalised to id, name, description (asset types only), instances_id
+ * and parentId (group id of a category, category id of an asset type, null for a group).
+ * Own business only, plus shared rows (instances_id NULL) when $includeShared. Ordered by id.
+ */
+function translationParents(string $entity, int $instanceId, bool $includeShared): array {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    if ($e['deletedColumn']) $DBLIB->where($e['deletedColumn'], 0);
+    if ($includeShared) $DBLIB->where("({$e['scopeColumn']} IS NULL OR {$e['scopeColumn']} = ?)", [$instanceId]);
+    else $DBLIB->where($e['scopeColumn'], $instanceId);
+    $DBLIB->orderBy($e['parentIdColumn'], 'ASC');
+    return array_map(fn($row) => translationNormaliseParent($e, $row), $DBLIB->get($e['parentTable']) ?: []);
+}
+
+/** One parent by id, normalised like translationParents (no scope check: callers scope first). */
+function translationParent(string $entity, int $parentId): ?array {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    $DBLIB->where($e['parentIdColumn'], $parentId);
+    $row = $DBLIB->getOne($e['parentTable']);
+    return $row ? translationNormaliseParent($e, $row) : null;
+}
+
+function translationNormaliseParent(array $e, array $row): array {
+    $parent = [
+        'id' => (int)$row[$e['parentIdColumn']],
+        'name' => (string)$row[$e['nameColumn']],
+        'instances_id' => $row[$e['scopeColumn']] === null ? null : (int)$row[$e['scopeColumn']],
+        'parentId' => ($e['parentRefColumn'] && $row[$e['parentRefColumn']] !== null) ? (int)$row[$e['parentRefColumn']] : null,
+    ];
+    if ($e['hasDescription']) $parent['description'] = (string)($row[$e['descriptionColumn']] ?? '');
+    return $parent;
+}
+
+/** Raw translation rows (table-prefixed keys) as [parentId][language]. */
+function translationRows(string $entity, array $parentIds): array {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    $rows = [];
+    foreach (array_chunk(array_map('intval', $parentIds), 1000) as $chunk) {
+        $DBLIB->where($e['parentIdColumn'], $chunk, 'IN');
+        foreach ($DBLIB->get($e['transTable']) ?: [] as $row) {
+            $rows[(int)$row[$e['parentIdColumn']]][$row["{$e['transTable']}_language"]] = $row;
+        }
+    }
+    return $rows;
+}
+
+/** Current sourceHash of a normalised parent: name, plus description for asset types. */
+function translationSource(string $entity, array $parent): string {
+    $parts = [$parent['name']];
+    if (translationEntity($entity)['hasDescription']) $parts[] = (string)($parent['description'] ?? '');
+    return translationSourceHash(...$parts);
+}
+
+/**
+ * Slugs already used in $language within the uniqueness scope of the parent, excluding the
+ * parent's own row. Groups: all groups. Categories: categories of the same group (a NULL
+ * group is one scope). Asset types: the whole asset type translation table.
+ *
+ * @return string[]
+ */
+function translationTakenSlugs(string $entity, string $language, int $parentId): array {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    $t = $e['transTable'];
+    $idCol = $e['parentIdColumn'];
+    if ($entity === 'assetCategories') {
+        $self = translationParent($entity, $parentId);
+        $groupId = $self['parentId'] ?? null;
+        $DBLIB->join($e['parentTable'], "$t.$idCol = {$e['parentTable']}.$idCol", 'INNER');
+        if ($groupId === null) $DBLIB->where("{$e['parentTable']}.{$e['parentRefColumn']} IS NULL");
+        else $DBLIB->where("{$e['parentTable']}.{$e['parentRefColumn']}", $groupId);
+    }
+    $DBLIB->where("{$t}_language", $language);
+    $DBLIB->where("{$t}_slug IS NOT NULL");
+    $DBLIB->where("$t.$idCol", $parentId, '!=');
+    return array_column($DBLIB->get($t, null, ["{$t}_slug"]) ?: [], "{$t}_slug");
+}
+
+/**
+ * Inserts or updates one translation. $clean holds the supplied fields (name, slug,
+ * description). On insert the name falls back to the English one and a missing slug is
+ * proposed; on an existing row only supplied fields change and the stored slug is frozen
+ * unless a slug is supplied. The sourceHash is always set.
+ */
+function translationUpsert(string $entity, int $parentId, string $language, array $clean, string $sourceHash): void {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    $t = $e['transTable'];
+    $idCol = $e['parentIdColumn'];
+    $parent = translationParent($entity, $parentId);
+    if ($parent === null) throw new InvalidArgumentException("Unknown $entity id $parentId");
+
+    $DBLIB->where($idCol, $parentId);
+    $DBLIB->where("{$t}_language", $language);
+    $exists = (bool)$DBLIB->getOne($t, [$idCol]);
+
+    $name = $clean['name'] ?? $parent['name'];
+    $data = [
+        $idCol => $parentId,
+        "{$t}_language" => $language,
+        "{$t}_name" => $name,
+        "{$t}_slug" => $clean['slug'] ?? null,
+        "{$t}_sourceHash" => $sourceHash,
+    ];
+    if ($e['hasDescription']) $data["{$t}_description"] = $clean['description'] ?? null;
+    if (!$exists && !isset($clean['slug'])) {
+        $data["{$t}_slug"] = proposeSlug($name, translationTakenSlugs($entity, $language, $parentId));
+    }
+
+    $update = ["{$t}_sourceHash"];
+    foreach (['name', 'slug', 'description'] as $field) {
+        if (array_key_exists($field, $clean) && ($field !== 'description' || $e['hasDescription'])) $update[] = "{$t}_$field";
+    }
+    $DBLIB->onDuplicate($update);
+    $DBLIB->insert($t, $data);
+}
+
+/**
+ * One message listing the required languages that are missing or out of date, for example
+ * "Not translated: fr (missing), de (stale)"; empty array when nothing to report.
+ *
+ * @return string[]
+ */
+function translationWarnings(string $entity, int $parentId): array {
+    $parent = translationParent($entity, $parentId);
+    if ($parent === null) return [];
+    $hash = translationSource($entity, $parent);
+    $rows = translationRows($entity, [$parentId])[$parentId] ?? [];
+    $needsDescription = translationEntity($entity)['hasDescription'];
+    $problems = [];
+    foreach (parseTranslationLanguages(getenv('TRANSLATION_LANGUAGES') ?: null) as $language) {
+        if (!$language['required']) continue;
+        $status = translationStatus($rows[$language['code']] ?? null, $hash, $needsDescription);
+        if ($status !== 'ok') $problems[] = "{$language['code']} ($status)";
+    }
+    return $problems ? ['Not translated: ' . implode(', ', $problems)] : [];
+}
+
+/**
+ * Resolves asset tags to asset type ids, using the business's own non-deleted assets only.
+ * Tags compare case-insensitively.
+ *
+ * @return array{types: int[], unknown: string[]}
+ */
+function translationTagsToAssetTypes(array $tags, int $instanceId): array {
+    global $DBLIB;
+    $typeByTag = [];
+    foreach (array_chunk(array_values(array_unique(array_map('strval', $tags))), 1000) as $chunk) {
+        $DBLIB->where('instances_id', $instanceId);
+        $DBLIB->where('assets_deleted', 0);
+        $DBLIB->where('assets_tag', $chunk, 'IN');
+        foreach ($DBLIB->get('assets', null, ['assets_tag', 'assetTypes_id']) ?: [] as $row) {
+            $typeByTag[mb_strtolower((string)$row['assets_tag'], 'UTF-8')] = (int)$row['assetTypes_id'];
+        }
+    }
+    $types = [];
+    $unknown = [];
+    foreach ($tags as $tag) {
+        $key = mb_strtolower((string)$tag, 'UTF-8');
+        if (isset($typeByTag[$key])) $types[$typeByTag[$key]] = $typeByTag[$key];
+        else $unknown[] = $tag;
+    }
+    return ['types' => array_values($types), 'unknown' => $unknown];
+}

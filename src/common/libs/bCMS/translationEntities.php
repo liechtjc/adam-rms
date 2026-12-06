@@ -6,7 +6,10 @@
  * Keys: parentTable, parentIdColumn, nameColumn, deletedColumn (null when the table has no
  * soft delete: asset types), transTable, editPermission (instance permission needed to edit),
  * hasDescription, descriptionColumn (null without one), scopeColumn (owner instance, NULL
- * for shared rows), parentRefColumn (column pointing at the parent level, null for groups).
+ * for shared rows), parentRefColumn (column pointing at the parent level, null for groups),
+ * refTable and refDeletedColumn (the table parentRefColumn points at and its soft-delete column,
+ * or null: rows whose referenced row is deleted are hidden, as elsewhere in the app; the
+ * referenced table shares the column name of parentRefColumn, and a NULL reference is kept).
  * Translation columns are named "<transTable>_<field>" and share the parent id column name.
  */
 function translationEntity(string $entity): array {
@@ -22,6 +25,8 @@ function translationEntity(string $entity): array {
             'descriptionColumn' => 'assetTypes_description',
             'scopeColumn' => 'instances_id',
             'parentRefColumn' => 'assetCategories_id',
+            'refTable' => null,
+            'refDeletedColumn' => null,
         ],
         'assetCategories' => [
             'parentTable' => 'assetCategories',
@@ -34,6 +39,8 @@ function translationEntity(string $entity): array {
             'descriptionColumn' => null,
             'scopeColumn' => 'instances_id',
             'parentRefColumn' => 'assetCategoriesGroups_id',
+            'refTable' => 'assetCategoriesGroups',
+            'refDeletedColumn' => 'assetCategoriesGroups_deleted',
         ],
         'assetCategoriesGroups' => [
             'parentTable' => 'assetCategoriesGroups',
@@ -46,6 +53,8 @@ function translationEntity(string $entity): array {
             'descriptionColumn' => null,
             'scopeColumn' => 'instances_id',
             'parentRefColumn' => null,
+            'refTable' => null,
+            'refDeletedColumn' => null,
         ],
     ];
     if (!isset($entities[$entity])) throw new InvalidArgumentException("Unknown translation entity: $entity");

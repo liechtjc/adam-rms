@@ -10,15 +10,21 @@ require_once __DIR__ . '/translationRules.php';
  * Non-deleted parents, normalised to id, name, description (asset types only), instances_id
  * and parentId (group id of a category, category id of an asset type, null for a group).
  * Own business only, plus shared rows (instances_id NULL) when $includeShared. Ordered by id.
+ * Rows whose referenced parent is soft-deleted (a category in a deleted group) are excluded.
  */
 function translationParents(string $entity, int $instanceId, bool $includeShared): array {
     global $DBLIB;
     $e = translationEntity($entity);
-    if ($e['deletedColumn']) $DBLIB->where($e['deletedColumn'], 0);
-    if ($includeShared) $DBLIB->where("({$e['scopeColumn']} IS NULL OR {$e['scopeColumn']} = ?)", [$instanceId]);
-    else $DBLIB->where($e['scopeColumn'], $instanceId);
-    $DBLIB->orderBy($e['parentIdColumn'], 'ASC');
-    return array_map(fn($row) => translationNormaliseParent($e, $row), $DBLIB->get($e['parentTable']) ?: []);
+    $p = $e['parentTable'];
+    if ($e['refDeletedColumn']) {
+        $DBLIB->join($e['refTable'], "$p.{$e['parentRefColumn']} = {$e['refTable']}.{$e['parentRefColumn']}", 'LEFT');
+        $DBLIB->where("({$e['refTable']}.{$e['refDeletedColumn']} IS NULL OR {$e['refTable']}.{$e['refDeletedColumn']} = 0)");
+    }
+    if ($e['deletedColumn']) $DBLIB->where("$p.{$e['deletedColumn']}", 0);
+    if ($includeShared) $DBLIB->where("($p.{$e['scopeColumn']} IS NULL OR $p.{$e['scopeColumn']} = ?)", [$instanceId]);
+    else $DBLIB->where("$p.{$e['scopeColumn']}", $instanceId);
+    $DBLIB->orderBy("$p.{$e['parentIdColumn']}", 'ASC');
+    return array_map(fn($row) => translationNormaliseParent($e, $row), $DBLIB->get($p, null, "$p.*") ?: []);
 }
 
 /** One parent by id, normalised like translationParents (no scope check: callers scope first). */
@@ -41,7 +47,13 @@ function translationNormaliseParent(array $e, array $row): array {
     return $parent;
 }
 
-/** Raw translation rows (table-prefixed keys) as [parentId][language]. */
+/**
+ * Raw translation rows (table-prefixed keys) as [parentId][language].
+ *
+ * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
+ * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
+ * checked by the caller.
+ */
 function translationRows(string $entity, array $parentIds): array {
     global $DBLIB;
     $e = translationEntity($entity);
@@ -66,6 +78,12 @@ function translationSource(string $entity, array $parent): string {
  * Slugs already used in $language within the uniqueness scope of the parent, excluding the
  * parent's own row. Groups: all groups. Categories: categories of the same group (a NULL
  * group is one scope). Asset types: the whole asset type translation table.
+ * Deliberately includes slugs of soft-deleted rows and of other businesses, to keep uniqueness
+ * conservative.
+ *
+ * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
+ * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
+ * checked by the caller.
  *
  * @return string[]
  */
@@ -91,10 +109,16 @@ function translationTakenSlugs(string $entity, string $language, int $parentId):
  * Inserts or updates one translation. $clean holds the supplied fields (name, slug,
  * description). On insert the name falls back to the English one and a missing slug is
  * proposed; on an existing row only supplied fields change and the stored slug is frozen
- * unless a slug is supplied. The sourceHash is always set.
+ * unless a slug is supplied. The sourceHash is always set. Null and '' entries of $clean are
+ * ignored. Throws RuntimeException when the insert fails.
+ *
+ * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
+ * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
+ * checked by the caller.
  */
 function translationUpsert(string $entity, int $parentId, string $language, array $clean, string $sourceHash): void {
     global $DBLIB;
+    $clean = array_filter($clean, fn($v) => $v !== null && $v !== '');
     $e = translationEntity($entity);
     $t = $e['transTable'];
     $idCol = $e['parentIdColumn'];
@@ -123,12 +147,17 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
         if (array_key_exists($field, $clean) && ($field !== 'description' || $e['hasDescription'])) $update[] = "{$t}_$field";
     }
     $DBLIB->onDuplicate($update);
-    $DBLIB->insert($t, $data);
+    if ($DBLIB->insert($t, $data) === false) throw new RuntimeException($DBLIB->getLastError());
 }
 
 /**
  * One message listing the required languages that are missing or out of date, for example
  * "Not translated: fr (missing), de (stale)"; empty array when nothing to report.
+ *
+ *
+ * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
+ * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
+ * checked by the caller.
  *
  * @return string[]
  */
@@ -150,6 +179,9 @@ function translationWarnings(string $entity, int $parentId): array {
 /**
  * Resolves asset tags to asset type ids, using the business's own non-deleted assets only.
  * Tags compare case-insensitively.
+ *
+ * Case-insensitive matching relies on the assets_tag column collation (latin1_swedish_ci); tags
+ * the collation matches but whose PHP keys differ are reported as unknown (fails safe).
  *
  * @return array{types: int[], unknown: string[]}
  */

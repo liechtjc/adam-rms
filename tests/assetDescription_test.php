@@ -1,5 +1,4 @@
 <?php
-require __DIR__ . '/../src/common/libs/bCMS/assetDescription.php';
 require_once __DIR__ . '/../src/common/libs/bCMS/assetDescription.php';
 function check($label, $expected, $actual) {
     if ($expected !== $actual) { echo "FAIL $label: " . json_encode($actual) . "\n"; exit(1); }
@@ -25,14 +24,27 @@ check('list without heading is description', "- only a list", $r['description'])
 check('list without heading no errors', [], $r['errors']);
 check('list without heading not included', [], $r['included']);
 check('split on first colon only', [['key' => 'Time', 'value' => '10:30: late']], parseAssetDescription("## Specification\n- Time: 10:30: late")['specification']);
-check('non-list lines ignored in lists', ['A'], parseAssetDescription("## Included\nnote\n- A\nmore")['included']);
+$r = parseAssetDescription("## Included\nnote\n- A\nmore");
+check('non-list lines not items', ['A'], $r['included']);
+check('non-list lines reported', 2, count($r['errors']));
+check('non-list error names line and section', true, str_contains($r['errors'][0], 'note') && str_contains($r['errors'][0], 'Included'));
+$r = parseAssetDescription("## Specification\nSensor: CMOS\n- Weight: 650 g");
+check('spec non-list reported', true, count($r['errors']) === 1 && str_contains($r['errors'][0], 'Sensor: CMOS') && str_contains($r['errors'][0], 'Specification'));
+check('spec items still parsed', [['key' => 'Weight', 'value' => '650 g']], $r['specification']);
+check('validator reports non-list lines', 1, count(validateAssetDescription("## Included\nBody\n- A")));
+check('blank lines in lists are fine', [], parseAssetDescription("## Included\n\n- A\n   \n")['errors']);
+check('empty list items skipped', ['A'], parseAssetDescription("## Included\n- \n- A\n-   ")['included']);
+check('empty spec items skipped', [['key' => 'A', 'value' => 'b']], parseAssetDescription("## Specification\n- \n- A: b")['specification']);
+$r = parseAssetDescription("## Description\nCaf\xE9 cr\xE8me\nLine 2");
+check('invalid utf-8 parser keeps lines', "Caf\xE9 cr\xE8me\nLine 2", $r['description']);
+check('invalid utf-8 validator no crash', [], validateAssetDescription("Caf\xE9\nx"));
 check('paragraphs kept', "One.\n\nTwo.", parseAssetDescription("## Description\r\nOne.\r\n\r\nTwo.\r\n")['description']);
 check('heading trailing spaces allowed', ['A'], parseAssetDescription("## Included  \n- A")['included']);
 check('empty parses', '', parseAssetDescription("")['description']);
 check('empty no errors', [], parseAssetDescription("")['errors']);
 check('blank parses', '', parseAssetDescription("   ")['description']);
 check('blank no errors', [], parseAssetDescription("   ")['errors']);
-check('tabs are not errors', [], parseAssetDescription("## Included\n- A\tB\n\tindented")['errors']);
+check('tabs are not errors', [], parseAssetDescription("## Included\n- A\tB\n\n## Description\n\tindented")['errors']);
 
 // Parser errors
 check('Included: alone', true, hasError(parseAssetDescription("Included:\n- A")['errors'], 'Included:'));
@@ -101,4 +113,24 @@ check('already converted unchanged flag', false, $r['changed']);
 check('empty convert', ['text' => '', 'changed' => false, 'unrecognised' => []], convertLegacyDescription(""));
 check('custom stray labels', ['Acme'], convertLegacyDescription("By Acme", ['Acme'])['unrecognised']);
 check('converted output validates', [], validateAssetDescription(convertLegacyDescription("Description:\nX\n\nIncluded:\n• A")['text']));
+
+// Converter: invalid UTF-8 must never shrink the text
+$r = convertLegacyDescription("Description:\nCaf\xE9 cr\xE8me lens\nSecond line");
+check('invalid utf-8 line kept', "## Description\nCaf\xE9 cr\xE8me lens\nSecond line", $r['text']);
+$r = convertLegacyDescription("Caf\xE9\nLensrentals");
+check('stray label next to invalid utf-8', ['Lensrentals'], $r['unrecognised']);
+check('stray label text kept with invalid utf-8', "Caf\xE9\nLensrentals", $r['text']);
+check('bullet still converted beside invalid line', "- Caf\xE9\n- B", convertLegacyDescription("\xE2\x80\xA2 Caf\xE9\n* B")['text']);
+
+// Converter: non-list lines inside Included / Specification are reported, never removed
+$src = "Description: \n\nFull-frame hybrid.\n\nIncluded:\n\nBody\nBattery NP-FZ100\nCharger\n\nSpecification:\n\nSensor: CMOS\n- Weight: 650 g";
+$r = convertLegacyDescription($src);
+foreach (['Body', 'Battery NP-FZ100', 'Charger', 'Sensor: CMOS'] as $line) {
+    check("unrecognised names $line", true, in_array($line, $r['unrecognised'], true));
+    check("text keeps $line", true, str_contains($r['text'], "\n" . $line . "\n") || str_ends_with($r['text'], "\n" . $line));
+}
+check('list items not reported', false, in_array('- Weight: 650 g', $r['unrecognised'], true));
+check('no extra unrecognised', 4, count($r['unrecognised']));
+check('clean lists report nothing', [], convertLegacyDescription("Included:\n- A\n\nSpecification:\n- B: c")['unrecognised']);
+check('description text not reported', [], convertLegacyDescription("Description:\nFree text here")['unrecognised']);
 echo "OK\n";

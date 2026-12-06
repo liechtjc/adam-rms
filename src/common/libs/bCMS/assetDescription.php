@@ -6,10 +6,7 @@
  * A description is plain text with optional "## Included", "## Description" and
  * "## Specification" sections. Text before the first heading belongs to the description.
  */
-if (!defined('ASSET_DESCRIPTION_MAX')) {
-    define('ASSET_DESCRIPTION_MAX', 2000);
-}
-
+const ASSET_DESCRIPTION_MAX = 2000;
 const ASSET_DESCRIPTION_SECTIONS = ['Included', 'Description', 'Specification'];
 
 /** Splits text into lines after normalising "\r\n" to "\n". */
@@ -31,10 +28,16 @@ function assetDescriptionListItem(string $line): ?string {
     return null;
 }
 
+/** True when a line inside a list section is neither blank nor a "- " item (it would be ignored). */
+function assetDescriptionIsStrayLine(string $line): bool {
+    return trim($line) !== '' && assetDescriptionListItem($line) === null;
+}
+
 /**
  * Parses a description into its sections. Returns ['included' => string[], 'description' => string,
  * 'specification' => array<array{key:string,value:string}>, 'errors' => string[]].
- * Errors are near-miss header lines, unknown "## Foo" headings and HTML tags.
+ * Errors are near-miss header lines, unknown "## Foo" headings, HTML tags and non-list lines
+ * inside "## Included" or "## Specification" (which would otherwise be dropped).
  */
 function parseAssetDescription(string $text): array {
     $included = [];
@@ -77,10 +80,18 @@ function parseAssetDescription(string $text): array {
             $body[] = $line;
         } elseif ($section === 'Included') {
             $item = assetDescriptionListItem($line);
-            if ($item !== null) $included[] = $item;
+            if ($item !== null) {
+                if ($item !== '') $included[] = $item;
+            } elseif (assetDescriptionIsStrayLine($line)) {
+                $errors[] = 'Line "' . trim($line) . '" in the Included section must be a list item starting with "- "';
+            }
         } elseif ($section === 'Specification') {
             $item = assetDescriptionListItem($line);
-            if ($item !== null) {
+            if ($item === null) {
+                if (assetDescriptionIsStrayLine($line)) {
+                    $errors[] = 'Line "' . trim($line) . '" in the Specification section must be a list item starting with "- "';
+                }
+            } elseif ($item !== '') {
                 $pos = strpos($item, ':');
                 $specification[] = $pos === false
                     ? ['key' => '', 'value' => $item]
@@ -116,9 +127,12 @@ function assetDescriptionNormaliseBlock(array $lines): string {
     $out = [];
     foreach ($lines as $line) {
         $line = rtrim($line, " \t");
-        $out[] = preg_replace('/^(?:•|\*) /u', '- ', $line);
+        // No /u flag: the bullet matches as bytes, and invalid UTF-8 must never empty a line.
+        $converted = preg_replace('/^(?:•|\*) /', '- ', $line);
+        $out[] = $converted ?? $line;
     }
-    $block = preg_replace('/\n{4,}/', "\n\n", implode("\n", $out));
+    $joined = implode("\n", $out);
+    $block = preg_replace('/\n{4,}/', "\n\n", $joined) ?? $joined;
     return trim($block, "\n");
 }
 
@@ -132,7 +146,12 @@ function convertLegacyDescription(string $text, array $strayLabels = ['Lensrenta
 
     $unrecognised = [];
     foreach ($strayLabels as $label) {
-        if (preg_match('/(?<![\p{L}\p{N}_])' . preg_quote($label, '/') . '(?![\p{L}\p{N}_])/u', $text)) {
+        $quoted = preg_quote($label, '/');
+        $found = preg_match('/(?<![\p{L}\p{N}_])' . $quoted . '(?![\p{L}\p{N}_])/u', $text);
+        if ($found === false) { // invalid UTF-8: fall back to a byte-wise whole-word check
+            $found = preg_match('/(?<![A-Za-z0-9_\x80-\xFF])' . $quoted . '(?![A-Za-z0-9_\x80-\xFF])/', $text);
+        }
+        if ($found) {
             $unrecognised[] = $label;
         }
     }
@@ -162,12 +181,18 @@ function convertLegacyDescription(string $text, array $strayLabels = ['Lensrenta
     $out = [];
     foreach ($blocks as $block) {
         $content = assetDescriptionNormaliseBlock($block['lines']);
+        if ($block['heading'] === 'Included' || $block['heading'] === 'Specification') {
+            foreach (assetDescriptionSplitLines($content) as $line) {
+                if (assetDescriptionIsStrayLine($line)) $unrecognised[] = trim($line);
+            }
+        }
         if ($block['heading'] === null) {
             if ($content !== '') $out[] = $content;
         } else {
             $out[] = '## ' . $block['heading'] . ($content !== '' ? "\n" . $content : '');
         }
     }
+    $unrecognised = array_values(array_unique($unrecognised));
     $result = implode("\n\n", $out);
     return ['text' => $result, 'changed' => $result !== $text, 'unrecognised' => $unrecognised];
 }

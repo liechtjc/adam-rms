@@ -8,6 +8,7 @@ function check($label, $expected, $actual) {
 check('hash ignores whitespace', translationSourceHash("A ", "B"), translationSourceHash("A", "B\r\n"));
 check('hash ignores CRLF inside', translationSourceHash("A\nB"), translationSourceHash("A\r\nB"));
 check('hash differs on text', true, translationSourceHash("A", "B") !== translationSourceHash("A", "C"));
+check('hash separates parts', true, translationSourceHash("A\nB") !== translationSourceHash("A", "B"));
 check('hash is md5 length', 32, strlen(translationSourceHash("A")));
 
 // Status
@@ -23,6 +24,15 @@ check('no description needed is ok', 'ok', translationStatus($empty, $hash, fals
 check('stale beats incomplete', 'stale', translationStatus($empty, translationSourceHash("Other"), true));
 $same = $row; $same['assetTypesTranslations_name'] = 'Lens';
 check('name equal to English is ok', 'ok', translationStatus($same, $hash, true));
+$bare = ['sourceHash' => $hash, 'description' => 'Texte'];
+check('bare row ok', 'ok', translationStatus($bare, $hash, true));
+check('bare row with different hash is stale', 'stale', translationStatus($bare, translationSourceHash("Other"), true));
+$withShort = $row; $withShort['assetTypesTranslations_short_description'] = 'Court';
+$withShortEmpty = $empty; $withShortEmpty['x_short_description'] = 'Court';
+check('short_description key ignored', 'incomplete', translationStatus($withShortEmpty, $hash, true));
+check('prefixed row with extra key ok', 'ok', translationStatus($withShort, $hash, true));
+$extra = $empty; $extra['assetTypesTranslations_descriptionExtra'] = 'More';
+check('descriptionExtra key ignored', 'incomplete', translationStatus($extra, $hash, true));
 
 // Languages
 check('unset is fr and de required', [['code' => 'fr', 'required' => true], ['code' => 'de', 'required' => true]], parseTranslationLanguages(null));

@@ -10,27 +10,30 @@ const TRANSLATION_RESERVED_SLUGS = ['collections', 'search', 'catalog', 'api'];
 /**
  * Fingerprint of the English text a translation was made from. Each part is trimmed and
  * its line endings are normalised, so whitespace differences never mark a translation stale.
+ * Parts are joined with the unit separator, so ("A\nB") and ("A", "B") differ.
  * This rule is fixed: changing it would mark every existing translation stale.
  */
 function translationSourceHash(string ...$parts): string {
     $clean = array_map(fn($part) => trim(str_replace("\r\n", "\n", $part)), $parts);
-    return md5(implode("\n", $clean));
+    return md5(implode("\x1f", $clean));
 }
 
 /**
  * Status of one translation row: 'missing' (no row), 'stale' (English changed since),
  * 'incomplete' (description needed but empty) or 'ok'. A name equal to the English one
  * never affects the status (some names are the same in every language).
- * The row is a translation table row, keyed with the table prefix (for example
- * assetTypesTranslations_sourceHash), so the columns are matched by suffix.
+ * The row's keys are exactly sourceHash and description, bare or with one table prefix
+ * (for example assetTypesTranslations_sourceHash). Other keys, such as short_description,
+ * are ignored.
  */
 function translationStatus(?array $row, string $currentHash, bool $needsDescription): string {
     if ($row === null) return 'missing';
     $hash = null;
     $description = null;
     foreach ($row as $column => $value) {
-        if (str_ends_with($column, '_sourceHash')) $hash = $value;
-        if (str_ends_with($column, '_description')) $description = $value;
+        if (!preg_match('/^(?:[A-Za-z]+_)?(sourceHash|description)$/', (string)$column, $m)) continue;
+        if ($m[1] === 'sourceHash') $hash = $value;
+        else $description = $value;
     }
     if ($hash !== $currentHash) return 'stale';
     if ($needsDescription && trim((string)$description) === '') return 'incomplete';

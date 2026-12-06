@@ -1,0 +1,22 @@
+<style>
+    .boardCard { border-top: 1px solid #ced4da; }
+    .boardTool { position: absolute; top: 0; right: 0; padding-right: .25rem; height: 30px; display: flex; align-items: center; background: inherit; border-radius: inherit; z-index: 1; }
+    {# The minimum widths keep at least 200px for project and job names: narrower windows scroll sideways instead #}
+    .boardTable { table-layout: fixed; min-width: 1420px; }
+    .boardTable th, .boardTable td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+    .boardTable thead th { padding-top: .2rem; padding-bottom: .2rem; font-size: .85rem; }
+    .boardTable thead .boardTitle { font-size: 1rem; }
+    .boardTable .boardWide { width: 20%; }
+    .boardTable .boardMiddle { width: 165px; }
+    .boardTable .boardLast { width: 170px; }
+    .boardTable .boardNarrowOnly { display: none; }
+    .boardSlot { display: inline-block; width: 72px; }
+    @media (max-width: 1699.98px) {
+        {# Not enough room for the last column: Project Manager goes, the due date moves beside "Overdue" #}
+        .boardTable { min-width: 1200px; }
+        .boardTable .boardWide { width: 18%; }
+        .boardTable .boardMiddle { width: 200px; }
+        .boardTable .boardLast { display: none; }
+        .boardTable .boardNarrowOnly { display: inline; }
+    }
+</style>

@@ -1,6 +1,8 @@
 <?php
 use Money\Currency;
 use Money\Money;
+require_once __DIR__ . '/../../common/libs/bCMS/projectBoard.php';
+require_once __DIR__ . '/../../common/libs/bCMS/maintenanceBoard.php';
 /*
  * HOW TO ADD A NEW STATS WIDGET
  * - Duplicate & edit one of the .twig files (maintenanceOutstanding.twig is a good one to start)
@@ -16,7 +18,7 @@ class statsWidgets
     protected $widgetsArray = [];
     protected $userWidgetsExcludeArray = [];
     protected $showAll = false;
-    protected $widgetsList = ["inventoryValueGraph", "inventoryTotal", "storageUsage", "userCount", "maintenanceOutstanding", "myMaintenance", "myCalendar"];
+    protected $widgetsList = ["inventoryValueGraph", "inventoryTotal", "storageUsage", "userCount", "maintenanceOutstanding", "projectsToDeliver", "projectsToReturn", "projectsFollowUp", "myMaintenance", "myCalendar"];
     public function __construct($userWidgetsExcludeArray = [],$showAll=false) {
         $this->showAll = $showAll;
         foreach ($userWidgetsExcludeArray as $widgetName) {
@@ -164,21 +166,73 @@ class statsWidgets
         return ["TOTAL" => $totalJobCount, "MY" => $myJobCount];
     }
     private function myMaintenance($arguments = []) {
-        global $DBLIB;
-        if (!$arguments['instanceid']) return [];
-        if (!$arguments['userid']) return [];
+        global $DBLIB, $AUTH;
+        $return = ["allowed" => false, "rows" => []];
+        if (!$arguments['instanceid'] or !$arguments['userid'] or !$AUTH->instancePermissionCheck("MAINTENANCE_JOBS:VIEW")) return $return;
+        $return['allowed'] = true;
 
+        $DBLIB->join("maintenanceJobsStatuses", "maintenanceJobs.maintenanceJobsStatuses_id=maintenanceJobsStatuses.maintenanceJobsStatuses_id", "LEFT");
+        $DBLIB->join("users", "maintenanceJobs.maintenanceJobs_user_assignedTo=users.users_userid", "LEFT");
         $DBLIB->where("maintenanceJobs.instances_id", $arguments['instanceid']);
         $DBLIB->where("maintenanceJobs.maintenanceJobs_deleted", 0);
-        $DBLIB->join("maintenanceJobsStatuses", "maintenanceJobs.maintenanceJobsStatuses_id=maintenanceJobsStatuses.maintenanceJobsStatuses_id", "LEFT");
         $DBLIB->where("(maintenanceJobsStatuses.maintenanceJobsStatuses_showJobInMainList = 1 OR maintenanceJobs.maintenanceJobsStatuses_id IS NULL)");
-        $DBLIB->where("maintenanceJobs_user_assignedTo",$arguments['userid']);
-        $DBLIB->orderBy("maintenanceJobsStatuses.maintenanceJobsStatuses_order", "ASC");
-        $DBLIB->orderBy("maintenanceJobs.maintenanceJobs_priority", "ASC");
-        $DBLIB->orderBy("maintenanceJobs.maintenanceJobs_timestamp_due", "ASC");
-        $DBLIB->orderBy("maintenanceJobs.maintenanceJobs_timestamp_added", "ASC");
-        $jobs = $DBLIB->get('maintenanceJobs', null, ["maintenanceJobs.*", "maintenanceJobsStatuses.maintenanceJobsStatuses_name"]);
-        return $jobs;
+        $DBLIB->where("(maintenanceJobs.maintenanceJobs_user_assignedTo = ? OR maintenanceJobs.maintenanceJobs_user_assignedTo IS NULL OR maintenanceJobs.maintenanceJobs_user_assignedTo = 0)", [$arguments['userid']]);
+        $jobs = $DBLIB->get("maintenanceJobs", null, ["maintenanceJobs.maintenanceJobs_id", "maintenanceJobs.maintenanceJobs_title", "maintenanceJobs.maintenanceJobs_priority", "maintenanceJobs.maintenanceJobs_timestamp_due", "maintenanceJobs.maintenanceJobs_assets", "maintenanceJobs.maintenanceJobs_blockAssets", "maintenanceJobsStatuses.maintenanceJobsStatuses_name", "users.users_name1", "users.users_name2"]);
+        $return['rows'] = buildMaintenanceBoard($jobs ?: [], time());
+
+        $assetIds = array_values(array_filter(array_column($return['rows'], "board_assetId")));
+        if (!$assetIds) return $return;
+        $DBLIB->join("assetTypes", "assets.assetTypes_id=assetTypes.assetTypes_id", "LEFT");
+        $DBLIB->where("assets.assets_id", $assetIds, "IN");
+        $DBLIB->where("assets.instances_id", $arguments['instanceid']);
+        $DBLIB->where("assets.assets_deleted", 0);
+        $assets = $DBLIB->get("assets", null, ["assets.assets_id", "assets.assets_tag", "assets.assetTypes_id", "assetTypes.assetTypes_name"]);
+        $assets = array_column($assets ?: [], null, "assets_id");
+        foreach ($return['rows'] as &$row) $row['board_asset'] = $assets[$row['board_assetId']] ?? null;
+        unset($row);
+        return $return;
+    }
+
+    private function projectsToDeliver($arguments = []) {
+        return $this->projectBoard("deliver", $arguments);
+    }
+    private function projectsToReturn($arguments = []) {
+        return $this->projectBoard("return", $arguments);
+    }
+    private function projectsFollowUp($arguments = []) {
+        return $this->projectBoard("followup", $arguments);
+    }
+    private function projectBoard($list, $arguments) {
+        global $DBLIB, $AUTH;
+        $return = ["allowed" => false, "rows" => [], "missing" => []];
+        if (!$arguments['instanceid'] or !$AUTH->instancePermissionCheck("PROJECTS:VIEW")) return $return;
+        $return['allowed'] = true;
+
+        $DBLIB->where("instances_id", $arguments['instanceid']);
+        $DBLIB->where("projectsStatuses_deleted", 0);
+        $statuses = $DBLIB->get("projectsStatuses", null, ["projectsStatuses_name"]);
+        $return['missing'] = missingProjectBoardStatuses($list, array_column($statuses ?: [], "projectsStatuses_name"));
+
+        $DBLIB->join("projectsStatuses", "projects.projectsStatuses_id=projectsStatuses.projectsStatuses_id", "LEFT");
+        $DBLIB->join("clients", "projects.clients_id=clients.clients_id", "LEFT");
+        $DBLIB->join("users", "projects.projects_manager=users.users_userid", "LEFT");
+        $DBLIB->where("projects.instances_id", $arguments['instanceid']);
+        $DBLIB->where("projects.projects_deleted", 0);
+        $DBLIB->where("projects.projects_archived", 0);
+        $projects = $DBLIB->get("projects", null, ["projects.projects_id", "projects.projects_name", "projects.clients_id", "clients.clients_name", "projects.projects_dates_use_start", "projects.projects_dates_use_end", "projects.projects_dates_deliver_start", "projects.projects_dates_deliver_end", "projectsStatuses.projectsStatuses_name", "projectsStatuses.projectsStatuses_foregroundColour", "projectsStatuses.projectsStatuses_backgroundColour", "users.users_name1", "users.users_name2"]);
+        $return['rows'] = buildProjectBoard($projects ?: [], $list, time());
+        if (!$return['rows']) return $return;
+
+        $DBLIB->join("users", "auditLog.users_userid=users.users_userid", "LEFT");
+        $DBLIB->where("auditLog.auditLog_deleted", 0);
+        $DBLIB->where("auditLog.auditLog_actionType", "QUICKCOMMENT");
+        $DBLIB->where("auditLog.projects_id", array_column($return['rows'], "projects_id"), "IN");
+        $DBLIB->orderBy("auditLog.auditLog_timestamp", "DESC");
+        $DBLIB->orderBy("auditLog.auditLog_id", "DESC");
+        $comments = groupProjectBoardComments($DBLIB->get("auditLog", null, ["auditLog.projects_id", "auditLog.auditLog_actionData", "auditLog.auditLog_timestamp", "users.users_name1", "users.users_name2"]) ?: []);
+        foreach ($return['rows'] as &$row) $row['board_comments'] = $comments[$row['projects_id']] ?? null;
+        unset($row);
+        return $return;
     }
 
     private function myCalendar($arguments = [])

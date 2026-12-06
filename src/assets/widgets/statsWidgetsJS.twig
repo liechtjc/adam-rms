@@ -8,21 +8,41 @@
             }
         }
 
-       $(".removeWidgetButton").show();
-       $(".removeWidgetButton").click(function () {
-           var widgetName = $(this).data("widgetname");
-           setTimeout(countWidgets,2000); //Wait for the widget to hide
-           ajaxcall("account/widgetToggle.php", {"widgetName":widgetName}, function (data) {
-               $(".statsWidget[data-widgetname=" + widgetName + "]").hide(); //Not all support hiding through the button directly
-               console.log("Widget Removed");
-           });
+       $(".projectBoardComments").popover({
+           trigger: "hover focus",
+           container: "body",
+           placement: "top",
+           boundary: "viewport", //Not the table's scroll area, which is too small and pushes the box off its bubble
+           html: true,
+           title: "Comments",
+           content: function () {
+               return $(this).find(".projectBoardCommentsContent").html(); //Already escaped by Twig
+           }
        });
-       $(".addWidgetButton").click(function () {
-           var widgetButton = $(this);
-           var widgetName = $(this).data("widgetname");
+
+       //Business Stats lists every widget, so there the card stays and only the button changes
+       var keepRemovedWidgets = {{ keepRemovedWidgets ? 'true' : 'false' }};
+       function showWidgetButtonState(button, onDashboard) {
+           button.toggleClass("removeWidgetButton", onDashboard)
+               .toggleClass("addWidgetButton", !onDashboard)
+               .attr("title", onDashboard ? "Remove from Dashboard" : "Add to Dashboard")
+               .show();
+           button.find("i").toggleClass("fa-times", onDashboard).toggleClass("fa-plus", !onDashboard);
+       }
+
+       $(".removeWidgetButton").show();
+       $(document).on("click", ".removeWidgetButton, .addWidgetButton", function () {
+           var button = $(this);
+           if (button.prop("disabled")) return;
+           button.prop("disabled", true); //Each request toggles, so a double click would undo itself
+           var removing = button.hasClass("removeWidgetButton");
+           var widgetName = button.data("widgetname");
            ajaxcall("account/widgetToggle.php", {"widgetName":widgetName}, function (data) {
-               widgetButton.hide();
-               console.log("Widget Added");
+               button.prop("disabled", false);
+               if (removing && !keepRemovedWidgets) {
+                   $(".statsWidget[data-widgetname=" + widgetName + "]").hide();
+                   countWidgets();
+               } else showWidgetButtonState(button, !removing);
            });
        });
 

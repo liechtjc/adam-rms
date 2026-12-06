@@ -1,47 +1,75 @@
 {% set THISWIDGETNAME = 'myMaintenance' %}
 {% set THISWIDGET = WIDGETS.widget(THISWIDGETNAME, {'instanceid': USERDATA.instance.instances_id,'userid':USERDATA.users_userid}) %}
 
-
-<div class="card statsWidget" data-widgetname="{{ THISWIDGETNAME }}">
-    <div class="card-header">
-        <h3 class="card-title">My Maintenance Jobs</h3>
-
-        <div class="card-tools">
-            {% if WIDGETS.checkUser(THISWIDGETNAME) %}
-                <button type="button" class="btn btn-tool removeWidgetButton" data-card-widget="collapse" data-widgetname="{{ THISWIDGETNAME }}" title="Remove from Dashboard">
-                    <i class="fas fa-times"></i>
-                </button>
-            {% else %}
-                <button type="button" class="btn btn-tool addWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Add to Dashboard">
-                    <i class="fas fa-plus"></i>
-                </button>
-            {% endif %}
-        </div>
+{% if THISWIDGET.allowed %}
+<div class="card boardCard statsWidget mb-2" data-widgetname="{{ THISWIDGETNAME }}">
+    {# Outside the table, so it stays in the top right corner when a narrow window scrolls the table sideways #}
+    <div class="boardTool">
+        {% if WIDGETS.checkUser(THISWIDGETNAME) %}
+            <button type="button" class="btn btn-tool removeWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Remove from Dashboard">
+                <i class="fas fa-times"></i>
+            </button>
+        {% else %}
+            <button type="button" class="btn btn-tool addWidgetButton" data-widgetname="{{ THISWIDGETNAME }}" title="Add to Dashboard">
+                <i class="fas fa-plus"></i>
+            </button>
+        {% endif %}
     </div>
-    <!-- /.card-header -->
-    <div class="card-body">
-        {% for job in THISWIDGET %}
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <p class="text-warning text-xl">
-                <i class="ion ion-ios-cart-outline"></i>
-            </p>
-            <p class="d-flex flex-column text-right">
-                    <span class="font-weight-bold">
-                        <a href="{{ CONFIG.ROOTURL }}/maintenance/job.php?id={{ job.maintenanceJobs_id }}">{{ job.maintenanceJobs_title }}</a>
-                    </span>
-                {% if job.maintenanceJobs_timestamp_due %}
-                    <span class="text-muted">DUE {{ job.maintenanceJobs_timestamp_due|date("Y-m-d h:ia") }}</span>
-                {% endif %}
-                    <span class="text-muted">
-                        {% if job.maintenanceJobs_priority %}
-                            {% for type in MAINTENANCEJOBPRIORITIES %}
-
-                                <span class="badge badge-{{ type.class }}" value="{{ type.id }}" {% if job.maintenanceJobs_priority != type.id %} style="display: none;" {% endif %}>{{ type.text }}</span>
-                            {% endfor %}
-                        {% endif %}
-                    </span>
-            </p>
-        </div>
-        {% endfor %}
+    <div class="card-body table-responsive p-0">
+        <table class="table table-sm projects mb-0 boardTable">
+            {% include 'assets/widgets/boardColumns.twig' %}
+            <thead>
+                {# The title shares its line with the column labels to save height #}
+                <tr>
+                    <th colspan="2" class="pl-3 boardTitle"><a href="{{ CONFIG.ROOTURL }}/maintenance/" title="All maintenance jobs">Maintenance</a> <span class="badge badge-secondary ml-1">{{ THISWIDGET.rows|length }}</span></th>
+                    <th>Status</th>
+                    <th>Job</th>
+                    <th>Asset</th>
+                    <th>Assignee</th>
+                    <th><span class="boardNarrowOnly"><span class="boardSlot"></span>Due date</span></th>
+                    <th class="boardLast">Due date</th>
+                    <th></th>{# Space under the hide button #}
+                </tr>
+            </thead>
+            <tbody>
+            {% for job in THISWIDGET.rows %}
+                {% set assignee = (job.users_name1 ~ ' ' ~ job.users_name2)|trim %}
+                {% set asset = job.board_asset %}
+                {% set assetName = asset ? (asset.assets_tag|aTag ~ ' ' ~ asset.assetTypes_name) : '' %}
+                <tr {% if job.board_urgent %}class="table-danger"{% endif %}>
+                    <td class="pl-3">
+                        {% for type in MAINTENANCEJOBPRIORITIES %}
+                            {% if job.maintenanceJobs_priority == type.id %}<span class="badge badge-{{ type.class }}" title="{{ type.text }}">{{ type.text }}</span>{% endif %}
+                        {% else %}
+                            -
+                        {% endfor %}
+                    </td>
+                    <td><a href="{{ CONFIG.ROOTURL }}/maintenance/job.php?id={{ job.maintenanceJobs_id }}">#{{ job.maintenanceJobs_id }}</a></td>
+                    <td title="{{ job.maintenanceJobsStatuses_name }}">{% if job.maintenanceJobsStatuses_name %}<span class="badge badge-secondary">{{ job.maintenanceJobsStatuses_name }}</span>{% else %}-{% endif %}</td>
+                    <td title="{{ job.maintenanceJobs_title }}">
+                        <div class="d-flex align-items-center">
+                            <a class="text-reset font-weight-bold text-truncate" href="{{ CONFIG.ROOTURL }}/maintenance/job.php?id={{ job.maintenanceJobs_id }}">{{ job.maintenanceJobs_title ?: '-' }}</a>
+                            {% if job.maintenanceJobs_blockAssets == 1 %}<span class="badge badge-danger ml-auto">Block</span>{% endif %}
+                        </div>
+                    </td>
+                    <td title="{{ assetName }}{{ job.board_moreAssets ? ' and ' ~ job.board_moreAssets ~ ' more' }}">
+                        {% if asset %}<a href="{{ CONFIG.ROOTURL }}/asset.php?id={{ asset.assetTypes_id }}&asset={{ asset.assets_id }}&instance={{ USERDATA.instance.instances_id }}">{{ assetName }}</a>{% if job.board_moreAssets %} <span class="text-muted">+{{ job.board_moreAssets }}</span>{% endif %}{% else %}-{% endif %}
+                    </td>
+                    <td class="text-muted" title="{{ assignee }}">{{ assignee ?: '-' }}</td>
+                    {% set due = job.maintenanceJobs_timestamp_due %}
+                    <td>
+                        <span class="boardSlot">{% if job.board_overdue %}<span class="badge badge-danger">Overdue</span>{% endif %}</span>
+                        <span class="boardNarrowOnly">{% if due %}<strong>{{ due|date("d.m.y") }}</strong> {{ due|date("H:i") }}{% else %}-{% endif %}</span>
+                    </td>
+                    <td class="boardLast">{% if due %}<strong>{{ due|date("d.m.y") }}</strong> {{ due|date("H:i") }}{% else %}-{% endif %}</td>
+                    <td></td>
+                </tr>
+            {% else %}
+                <tr><td colspan="9" class="text-muted pl-3">No jobs</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
+{% include 'assets/widgets/boardStyles.twig' %}
+{% endif %}

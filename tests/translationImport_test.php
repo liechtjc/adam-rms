@@ -125,7 +125,7 @@ $book = $typeBook();
 $book->getSheetByName('Translations')->setCellValue('D2', '=1+1');
 check('fixture is a formula', DataType::TYPE_FORMULA, $book->getSheetByName('Translations')->getCell('D2')->getDataType());
 $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
-check('formula error', true, hasError($r['errors'], 'D2'));
+check('formula error', true, hasError($r['errors'], 'Cell D2 contains a formula: formulas are not accepted, type the text instead'));
 check('formula rows', [], $r['rows']);
 $book = $typeBook();
 $book->getSheetByName('meta')->setCellValue('C1', '=1+1');
@@ -163,11 +163,92 @@ $three = [
 ];
 $path = save(buildTranslationWorkbook('assetTypes', $three, [], [$fr]));
 $r = translationReadWorkbook($path, 'assetTypes', $codes, 2);
-check('over row limit error', true, hasError($r['errors'], '2'));
+check('over row limit error', ['The sheet has more than 2 rows: split it into several files'], $r['errors']);
 check('over row limit rows', [], $r['rows']);
 $r = translationReadWorkbook($path, 'assetTypes', $codes, 3);
 check('at row limit ok', [], $r['errors']);
 check('at row limit rows', 3, count($r['rows']));
+
+// 4-byte UTF-8 (emoji) in a read cell is rejected, naming the cell: the app connects as utf8mb3
+$book = $typeBook();
+$book->getSheetByName('Translations')->setCellValueExplicit('D2', "Cam \u{1F4F7}", DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('emoji error', ['Cell D2 contains a character that is not supported (such as an emoji): remove it'], $r['errors']);
+check('emoji rows', [], $r['rows']);
+// ... also when it only becomes 4 bytes after XML decoding (&#x1F4F7;)
+$path = save($typeBook());
+$zip = new ZipArchive();
+$zip->open($path);
+$zip->addFromString('xl/sharedStrings.xml', str_replace('Lens', 'Lens &#x1F4F7;', $zip->getFromName('xl/sharedStrings.xml')));
+$zip->close();
+$r = translationReadWorkbook($path, 'assetTypes', $codes);
+check('emoji entity error', true, hasError($r['errors'], 'contains a character that is not supported'));
+check('emoji entity rows', [], $r['rows']);
+// ... in a slug and in the id column too
+$book = $typeBook();
+$book->getSheetByName('Translations')->setCellValueExplicit('E3', "ca\u{1F4F7}ble", DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('emoji in slug error', ['Cell E3 contains a character that is not supported (such as an emoji): remove it'], $r['errors']);
+// A column that is never read may hold anything
+$book = $typeBook();
+$book->getSheetByName('Translations')->setCellValueExplicit('K1', 'Notes', DataType::TYPE_STRING);
+$book->getSheetByName('Translations')->setCellValueExplicit('K2', "\u{1F4F7}", DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('unread column emoji ok', [], $r['errors']);
+
+// Control characters other than tab, newline and carriage return are rejected (Word pastes _x000B_)
+foreach (["Foo\x0Bbar", "Foo\x01bar", "\x0B"] as $i => $bad) {
+    $book = $typeBook();
+    $book->getSheetByName('Translations')->setCellValueExplicit('F2', $bad, DataType::TYPE_STRING);
+    $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+    check("control char $i error", ['Cell F2 contains a control character (often pasted from Word): remove it'], $r['errors']);
+    check("control char $i rows", [], $r['rows']);
+}
+// Plain accents, a tab and newlines are fine
+$book = $typeBook();
+$book->getSheetByName('Translations')->setCellValueExplicit('F2', "Câble é\tà\r\n- ü\n- ñ", DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('accents tab newline ok', [], $r['errors']);
+check('accents tab newline kept (XML turns CRLF into LF)', "Câble é\tà\n- ü\n- ñ", $r['rows'][0]['langs']['fr']['description']);
+
+// Row limit: a 2,005-row sheet is rejected, and the read filter keeps rows beyond limit + 2 out of memory
+$filter = new TranslationImportReadFilter(2000);
+check('filter header', true, $filter->readCell('A', 1, 'Translations'));
+check('filter last data row', true, $filter->readCell('D', 2001, 'Translations'));
+check('filter overflow probe row', true, $filter->readCell('D', 2002, 'Translations'));
+check('filter beyond limit', false, $filter->readCell('D', 2003, 'Translations'));
+check('filter column limit', false, $filter->readCell('BJ', 2, 'Translations'));
+check('filter meta row limit', false, $filter->readCell('A', 60, 'meta'));
+$many = [];
+for ($i = 1; $i <= 2005; $i++) $many[] = ['id' => $i, 'name' => "T$i", 'description' => '', 'instances_id' => 1, 'parentId' => 3];
+$path = save(buildTranslationWorkbook('assetTypes', $many, [], [$fr]));
+$r = translationReadWorkbook($path, 'assetTypes', $codes);
+check('2005 rows error', ['The sheet has more than 2000 rows: split it into several files'], $r['errors']);
+check('2005 rows none read', [], $r['rows']);
+check('2005 rows reader never loaded past limit + 2', true, TranslationImportReadFilter::$highestRowRead === 2002);
+
+// Row check after loading: a crafted sheet whose rows the pre-load info does not reveal
+$book = buildTranslationWorkbook('assetTypes', $three, [], [$fr]);
+$book->getSheetByName('Translations')->setCellValueExplicit('A5', '4', DataType::TYPE_STRING);
+$book->getSheetByName('Translations')->setCellValueExplicit('D5', 'Late', DataType::TYPE_STRING);
+$path = save($book);
+$zip = new ZipArchive();
+$zip->open($path);
+$sheetName = 'xl/worksheets/sheet1.xml';
+$xml = $zip->getFromName($sheetName);
+check('fixture sheet xml found', true, is_string($xml) && str_contains($xml, 'r="A5"'));
+// Claim the dimension is tiny: totalRows from the sheet info would then say 1
+$xml = preg_replace('/<dimension ref="[^"]*"\/>/', '<dimension ref="A1:A1"/>', $xml);
+$zip->addFromString($sheetName, $xml);
+$zip->close();
+$r = translationReadWorkbook($path, 'assetTypes', $codes, 2);
+check('crafted sheet row check', ['The sheet has more than 2 rows: split it into several files'], $r['errors']);
+// Styled but empty rows past the data do not count
+$book = buildTranslationWorkbook('assetTypes', $three, [], [$fr]);
+foreach ([5, 6, 4000] as $styledRow) $book->getSheetByName('Translations')->getStyle("A$styledRow:F$styledRow")->getFont()->setBold(true);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes, 3);
+check('styled empty rows ignored', [], $r['errors']);
+check('styled empty rows rows', 3, count($r['rows']));
 
 // Duplicate id
 $book = buildTranslationWorkbook('assetTypes', $three, [], [$fr]);
@@ -184,6 +265,12 @@ foreach (['abc', '0', '-3', '1.5', ''] as $bad) {
     check("bad id '$bad' error", true, hasError($r['errors'], 'Row 3'));
     check("bad id '$bad' rows", [], $r['rows']);
 }
+
+// A long id text is cut to 40 characters in the message
+$book = buildTranslationWorkbook('assetTypes', $three, [], [$fr]);
+$book->getSheetByName('Translations')->setCellValueExplicit('A3', str_repeat('x', 100), DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('long id text truncated', ['Row 3: id "' . str_repeat('x', 40) . '..." is not a positive whole number'], $r['errors']);
 
 // A numeric id cell is accepted; a fully empty row is skipped
 $book = buildTranslationWorkbook('assetTypes', $three, [], [$fr]);
@@ -203,7 +290,7 @@ check('not xlsx rows', [], $r['rows']);
 $path = tempPath();
 file_put_contents($path, "PK\x03\x04garbage");
 $r = translationReadWorkbook($path, 'assetTypes', $codes);
-check('broken zip error', true, count($r['errors']) > 0);
+check('broken zip error', ['This file is not an .xlsx workbook'], $r['errors']);
 
 // ---------- Plan ----------
 
@@ -231,17 +318,36 @@ check('unavailable line', [['row' => 5, 'id' => 99, 'language' => null, 'type' =
 check('unavailable no writes', [], $p['writes']);
 check('unavailable summary', $summary(0, 0, 0, 0, 0, 1), $p['summary']);
 
-// Valid new row; a name equal to the English name is valid and written
+// Valid new row; a name equal to the English name alone is an untouched pre-fill and not imported
 $p = $plan([$row(2, 7, ['fr' => ['name' => 'Objectif 50 mm'], 'de' => ['name' => 'Lens']])]);
-check('new lines', [[2, 'fr', 'new'], [2, 'de', 'new']], $types($p));
+check('new lines', [[2, 'fr', 'new'], [2, 'de', 'skipped']], $types($p));
 check('new writes', [
     ['parentId' => 7, 'language' => 'fr', 'clean' => ['name' => 'Objectif 50 mm'], 'sourceHash' => $hash7],
-    ['parentId' => 7, 'language' => 'de', 'clean' => ['name' => 'Lens'], 'sourceHash' => $hash7],
 ], $p['writes']);
-check('new summary', $summary(2, 0, 0, 0, 0, 0), $p['summary']);
+check('prefill message', 'Row 2, de: name is the English name with no slug or description: not imported', $p['lines'][1]['message']);
+check('new summary', $summary(1, 0, 0, 1, 0, 0), $p['summary']);
 check('no slug, no lookup', [], $calls);
+// ... also when the cell only differs by surrounding spaces
+$p = $plan([$row(2, 7, ['fr' => ['name' => '  Lens '], 'de' => ['name' => 'Lens']])]);
+check('prefill trimmed', [[2, 'fr', 'skipped'], [2, 'de', 'skipped']], $types($p));
+check('prefill no writes', [], $p['writes']);
+// English name with a slug, or with a description, is written
+$p = $plan([$row(2, 7, ['fr' => ['name' => 'Lens', 'slug' => 'lens-fr'], 'de' => ['name' => 'Lens', 'description' => 'Ein Text']])]);
+check('english name + slug/description lines', [[2, 'fr', 'new'], [2, 'de', 'new']], $types($p));
+check('english name + slug/description writes', [
+    ['parentId' => 7, 'language' => 'fr', 'clean' => ['name' => 'Lens', 'slug' => 'lens-fr'], 'sourceHash' => $hash7],
+    ['parentId' => 7, 'language' => 'de', 'clean' => ['name' => 'Lens', 'description' => 'Ein Text'], 'sourceHash' => $hash7],
+], $p['writes']);
+// English name only on an existing stored row follows the normal logic
+$sameAsEnglish = [9 => ['fr' => ["{$t}_name" => 'Cable', "{$t}_slug" => 'cable', "{$t}_description" => null, "{$t}_sourceHash" => 'old']]];
+$p = $plan([$row(3, 9, ['fr' => ['name' => 'Cable']])], 'assetTypes', null, $sameAsEnglish);
+check('english name on stored unchanged', [[3, 'fr', 'unchanged']], $types($p));
+$p = $plan([$row(3, 9, ['fr' => ['name' => 'Cable']])]);
+check('english name on stored updated', [[3, 'fr', 'updated']], $types($p));
+check('english name on stored writes', [['parentId' => 9, 'language' => 'fr', 'clean' => ['name' => 'Cable'], 'sourceHash' => $hash9]], $p['writes']);
 
 // Unchanged row
+$calls = [];
 $p = $plan([$row(3, 9, ['fr' => ['name' => 'Objectif', 'slug' => 'objectif', 'description' => 'Texte']])]);
 check('unchanged lines', [[3, 'fr', 'unchanged']], $types($p));
 check('unchanged no writes', [], $p['writes']);
@@ -265,9 +371,28 @@ $calls = [];
 $p = $plan([$row(3, 9, ['fr' => ['name' => 'Objectif', 'slug' => 'objectif-neuf']])]);
 check('slug change lines', [[3, 'fr', 'updated'], [3, 'fr', 'slugChange']], $types($p));
 check('slug change message', true, str_contains($p['lines'][1]['message'], 'objectif') && str_contains($p['lines'][1]['message'], 'objectif-neuf'));
-check('slug change writes', [['parentId' => 9, 'language' => 'fr', 'clean' => ['name' => 'Objectif', 'slug' => 'objectif-neuf'], 'sourceHash' => $hash9]], $p['writes']);
+check('slug change writes', [['parentId' => 9, 'language' => 'fr', 'clean' => ['name' => 'Objectif', 'slug' => 'objectif-neuf'], 'sourceHash' => 'old']], $p['writes']);
 check('slug change summary', $summary(0, 1, 0, 0, 1, 0), $p['summary']);
 check('slug change lookup', [['assetTypes', 'fr', 9]], $calls);
+
+// A slug-only change keeps the STORED sourceHash, so a stale translation stays stale
+$calls = [];
+$p = $plan([$row(3, 9, ['fr' => ['name' => 'Objectif', 'slug' => 'objectif-neuf']])]);
+check('slug only keeps stored hash', 'old', $p['writes'][0]['sourceHash']);
+check('slug only lines', [[3, 'fr', 'updated'], [3, 'fr', 'slugChange']], $types($p));
+$p = $plan([$row(3, 9, ['fr' => ['name' => 'Objectif 3', 'slug' => 'objectif-neuf']])]);
+check('name + slug writes current hash', $hash9, $p['writes'][0]['sourceHash']);
+$p = $plan([$row(3, 9, ['fr' => ['slug' => 'objectif-neuf', 'description' => 'Autre']])]);
+check('description + slug writes current hash', $hash9, $p['writes'][0]['sourceHash']);
+$p = $plan([$row(2, 7, ['fr' => ['name' => 'Linse', 'slug' => 'linse']])]);
+check('new row carries current hash', $hash7, $p['writes'][0]['sourceHash']);
+// Name changed with the same stored slug: updated, no slug lookup, no slugChange line
+$calls = [];
+$p = $plan([$row(3, 9, ['fr' => ['name' => 'Objectif 4', 'slug' => 'objectif']])]);
+check('same slug lines', [[3, 'fr', 'updated']], $types($p));
+check('same slug no lookup', [], $calls);
+check('same slug summary', $summary(0, 1, 0, 0, 0, 0), $p['summary']);
+check('same slug write hash', $hash9, $p['writes'][0]['sourceHash']);
 
 // A slug added to a row with no stored slug is a change but not a slug change line
 $noSlug = [9 => ['fr' => ["{$t}_name" => 'Objectif', "{$t}_slug" => null, "{$t}_description" => null, "{$t}_sourceHash" => 'old']]];
@@ -320,6 +445,13 @@ $p = $plan([
 ], 'assetCategories', $cats, []);
 check('category scopes', [[2, 'fr', 'new'], [3, 'fr', 'new'], [4, 'fr', 'error'], [5, 'fr', 'new'], [6, 'fr', 'error']], $types($p));
 check('category hash', translationSource('assetCategories', $cats[1]), $p['writes'][0]['sourceHash']);
+// The category lookup receives entity, language and the category id (it works out the group itself)
+$calls = [];
+$p = $plan([$row(2, 3, ['fr' => ['slug' => 'y']])], 'assetCategories', $cats, []);
+check('category lookup arguments', [['assetCategories', 'fr', 3]], $calls);
+$calls = [];
+$p = $plan([$row(2, 1, ['fr' => ['slug' => 'g']])], 'assetCategoriesGroups', [1 => ['id' => 1, 'name' => 'A', 'instances_id' => 1, 'parentId' => null]], []);
+check('group lookup arguments', [['assetCategoriesGroups', 'fr', 1]], $calls);
 
 // Groups: one scope per language
 $groups = [1 => ['id' => 1, 'name' => 'A', 'instances_id' => 1, 'parentId' => null], 2 => ['id' => 2, 'name' => 'B', 'instances_id' => 1, 'parentId' => null]];

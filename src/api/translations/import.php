@@ -25,6 +25,7 @@ if (!is_array($upload) || !isset($upload['error'], $upload['tmp_name'], $upload[
 }
 $tooLarge = "The file is larger than " . (TRANSLATION_IMPORT_MAX_BYTES / 1024 / 1024) . " MB";
 if ($upload['error'] === UPLOAD_ERR_INI_SIZE || $upload['error'] === UPLOAD_ERR_FORM_SIZE) finish(false, ["code" => "FILE-ERROR", "message" => $tooLarge]);
+if ($upload['error'] === UPLOAD_ERR_NO_FILE) finish(false, ["code" => "PARAM-ERROR", "message" => "No file was chosen."]);
 if ($upload['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'])) finish(false, ["code" => "FILE-ERROR", "message" => "The upload failed: try again"]);
 $size = filesize($upload['tmp_name']);
 if ($size === false || $size > TRANSLATION_IMPORT_MAX_BYTES) finish(false, ["code" => "FILE-ERROR", "message" => $tooLarge]);
@@ -43,6 +44,32 @@ if ($read['errors']) {
     finish(false, ["code" => "FILE-ERROR", "message" => implode("\n", $errors), "errors" => $errors]);
 }
 
+// One import at a time: planning checks slug uniqueness (no unique index), so planning and apply
+// run under a MySQL named lock. It is session level, so a rollback does not release it. Acquired
+// and released with plain queries on the connection (no query builder state involved), so it
+// still works after a failed query. The shutdown function is a safety net for fatal errors.
+const TRANSLATIONS_IMPORT_LOCK = 'adamrms-translations-import';
+$lockHeld = false;
+$releaseLock = function () use (&$lockHeld, $DBLIB) {
+    if (!$lockHeld) return;
+    $lockHeld = false;
+    try {
+        $DBLIB->mysqli()->query("SELECT RELEASE_LOCK('" . TRANSLATIONS_IMPORT_LOCK . "')");
+    } catch (\Throwable $ignored) {
+    }
+};
+$lock = $DBLIB->mysqli()->query("SELECT GET_LOCK('" . TRANSLATIONS_IMPORT_LOCK . "', 10) AS acquired");
+$acquired = $lock ? $lock->fetch_assoc() : null;
+if (!$acquired || (int)$acquired['acquired'] !== 1) {
+    finish(false, ["code" => "BUSY", "message" => "Another import is running, please try again in a moment."]);
+}
+$lockHeld = true;
+register_shutdown_function($releaseLock);
+$done = function (...$arguments) use ($releaseLock) {
+    $releaseLock();
+    finish(...$arguments);
+};
+
 // Only the user's scope: ids outside it are reported as not available and never written
 $instanceId = (int)$AUTH->data['instance']['instances_id'];
 $parentsById = array_column(translationParents($entityName, $instanceId, $includeShared), null, 'id');
@@ -60,16 +87,16 @@ $response = [
         'message' => $escape($line['message']),
     ], $plan['lines']),
 ];
-if ($mode === 'preview') finish(true, null, $response);
+if ($mode === 'preview') $done(true, null, $response);
 
 // Apply: all or nothing
 if ($plan['summary']['errors'] > 0) {
-    finish(false, [
+    $done(false, [
         "code" => "VALIDATION-ERROR",
         "message" => "Nothing was imported: fix the " . $plan['summary']['errors'] . " error(s) listed and import the file again",
     ] + $response);
 }
-if (!$plan['writes']) finish(true, null, $response); // Nothing to change: no transaction, no audit entry
+if (!$plan['writes']) $done(true, null, $response); // Nothing to change: no transaction, no audit entry
 
 try {
     $DBLIB->startTransaction();
@@ -84,7 +111,7 @@ try {
     } catch (\Throwable $ignored) {
     }
     error_log('Translations import rolled back: ' . $e->getMessage());
-    finish(false, ["code" => "DATABASE-ERROR", "message" => "Nothing was imported: the database refused the changes. Try again, and report it if it happens again"]);
+    $done(false, ["code" => "DATABASE-ERROR", "message" => "Nothing was imported: the database refused the changes. Try again, and report it if it happens again"]);
 }
 
 try {
@@ -93,7 +120,7 @@ try {
     // The import is committed: report success, keep a trace of the missing audit entry
     error_log('Translations import audit log failed: ' . $e->getMessage());
 }
-finish(true, null, $response);
+$done(true, null, $response);
 
 /** @OA\Post(
  *     path="/translations/import.php",

@@ -14,6 +14,7 @@ require_once __DIR__ . '/translationWorkbook.php';
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
@@ -24,6 +25,39 @@ const TRANSLATION_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 const TRANSLATION_IMPORT_MAX_UNPACKED = 20 * 1024 * 1024;
 const TRANSLATION_IMPORT_MAX_COLUMNS = 60;
 const TRANSLATION_IMPORT_MAX_ERRORS = 50;
+
+/**
+ * Read filter: what is not accepted here never reaches memory, whatever the sheet claims about
+ * its own size. Translations: header plus $maxRows data rows plus one probe row (so that an
+ * overflow is noticed), and the first TRANSLATION_IMPORT_MAX_COLUMNS columns. meta: a few rows.
+ * $highestRowRead records the last Translations row that was accepted (for the tests).
+ */
+class TranslationImportReadFilter implements IReadFilter {
+    public static int $highestRowRead = 0;
+    private int $maxRows;
+
+    public function __construct(int $maxRows) {
+        $this->maxRows = $maxRows;
+        self::$highestRowRead = 0;
+    }
+
+    public function readCell($columnAddress, $row, $worksheetName = ''): bool {
+        $limit = $worksheetName === 'meta' ? 50 : $this->maxRows + 2;
+        if ($row > $limit) return false;
+        if (Coordinate::columnIndexFromString($columnAddress) > TRANSLATION_IMPORT_MAX_COLUMNS) return false;
+        if ($worksheetName === 'Translations' && $row > self::$highestRowRead) self::$highestRowRead = $row;
+        return true;
+    }
+}
+
+/** Why a read cell's text cannot be stored, or null when it can. Checks the decoded text. */
+function translationImportBadText(string $text): ?string {
+    // Code points above U+FFFF need 4 bytes in UTF-8: the app's MySQL connection is utf8mb3
+    if (preg_match('/[\x{10000}-\x{10FFFF}]/u', $text)) return 'contains a character that is not supported (such as an emoji): remove it';
+    // ASCII control characters except tab, newline and carriage return (Word pastes _x000B_)
+    if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $text)) return 'contains a control character (often pasted from Word): remove it';
+    return null;
+}
 
 /** Plain-English name of an entity, for messages. */
 function translationImportLabel(string $entity): string {
@@ -115,13 +149,13 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
         foreach ($reader->listWorksheetInfo($path) as $sheetInfo) $info[$sheetInfo['worksheetName']] = $sheetInfo;
         if (!isset($info['meta'])) return $fail(['This file is not a translations export: its hidden "meta" sheet is missing']);
         if (!isset($info['Translations'])) return $fail(['This file is not a translations export: its "Translations" sheet is missing']);
-        // Checked before loading, so an oversized sheet never reaches memory
-        if ((int)$info['Translations']['totalRows'] - 1 > $maxRows) return $fail([$tooManyRows]);
-        if ((int)$info['Translations']['totalColumns'] > TRANSLATION_IMPORT_MAX_COLUMNS || (int)$info['meta']['totalColumns'] > TRANSLATION_IMPORT_MAX_COLUMNS
-            || (int)$info['meta']['totalRows'] > $maxRows) {
+        // The sheet info is only a hint (a crafted file can misreport it, and formatted empty rows
+        // count): the read filter is what bounds memory, the row check after loading what limits rows
+        if ((int)$info['Translations']['totalColumns'] > TRANSLATION_IMPORT_MAX_COLUMNS || (int)$info['meta']['totalColumns'] > TRANSLATION_IMPORT_MAX_COLUMNS) {
             return $fail(['The sheet has too many columns or rows']);
         }
 
+        $reader->setReadFilter(new TranslationImportReadFilter($maxRows));
         $reader->setReadDataOnly(true);
         $reader->setReadEmptyCells(false);
         $reader->setLoadSheetsOnly(['Translations', 'meta']);
@@ -191,21 +225,37 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
     // Columns in the configured order
     $groups = array_filter(array_replace(array_fill_keys($languages, null), $groups));
 
+    // Only rows up to limit + 2 were loaded; a row with content beyond the limit is an error, a
+    // formatted but empty one is not
     $lastRow = $sheet->getHighestDataRow();
-    if ($lastRow - 1 > $maxRows) return $fail([$tooManyRows]);
+    $readColumns = array_merge([$columns['id']], ...array_values(array_map('array_values', $groups)));
 
     $rows = [];
     $seen = [];
     for ($r = 2; $r <= $lastRow; $r++) {
+        // The cells that are read must be storable (checked on the decoded text, before the
+        // emptiness test: a lone control character would otherwise look like an empty cell)
+        $badCell = false;
+        foreach ($readColumns as $c) {
+            $problem = translationImportBadText(translationImportCellText($sheet, $c, $r));
+            if ($problem !== null) { $errors[] = 'Cell ' . Coordinate::stringFromColumnIndex($c) . $r . " $problem"; $badCell = true; }
+        }
+        if ($badCell) continue;
+
         $empty = true;
         for ($c = 1; $c <= $lastColumn && $empty; $c++) {
             if (trim(translationImportCellText($sheet, $c, $r)) !== '') $empty = false;
         }
         if ($empty) continue;
+        if ($r - 1 > $maxRows) return $fail([$tooManyRows]);
 
         $idText = trim(translationImportCellText($sheet, $columns['id'], $r));
         if ($idText === '') { $errors[] = "Row $r: the id is missing"; continue; }
-        if (!preg_match('/^[0-9]{1,10}$/', $idText) || (int)$idText < 1) { $errors[] = "Row $r: id \"$idText\" is not a positive whole number"; continue; }
+        if (!preg_match('/^[0-9]{1,10}$/', $idText) || (int)$idText < 1) {
+            $shown = mb_strlen($idText) > 40 ? mb_substr($idText, 0, 40) . '...' : $idText;
+            $errors[] = "Row $r: id \"$shown\" is not a positive whole number";
+            continue;
+        }
         $id = (int)$idText;
         if (isset($seen[$id])) { $errors[] = "Row $r: id $id appears more than once (also on row {$seen[$id]})"; continue; }
         $seen[$id] = $r;
@@ -228,7 +278,9 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
  * 'writes' => [['parentId', 'language', 'clean', 'sourceHash'], ...]]. Line types: new, updated,
  * unchanged, skipped (all cells empty), slugChange (an extra line next to "updated"), error;
  * the summary counts the lines. Only "new" and "updated" produce a write, holding only the
- * non-empty fields, so an empty cell never wipes a stored value. An id missing from
+ * non-empty fields, so an empty cell never wipes a stored value. A name equal to the English
+ * name on its own, for a language with no stored row, is a skipped pre-fill. A write whose only
+ * change is the slug carries the stored sourceHash, any other write the current one. An id missing from
  * $parentsById is reported as not available, whatever the reason. A language with an error
  * is not written; the other languages of the row are. Writes with a supplied slug come first,
  * so a slug proposed on insert can never take one of them. Messages contain raw sheet text.
@@ -275,6 +327,12 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
             }
 
             $stored = $existingByParent[$id][$language] ?? null;
+            // The export pre-fills name_<code> with the English name: alone (no slug, no description)
+            // on a language with no stored row it is an untouched pre-fill, not a translation
+            if ($stored === null && array_keys($clean) === ['name'] && trim((string)$parent['name']) === trim($clean['name'])) {
+                $line($row, $language, 'skipped', "Row {$row['row']}, $language: name is the English name with no slug or description: not imported");
+                continue;
+            }
             $storedSlug = $stored === null ? '' : (string)($stored["{$t}_slug"] ?? '');
             $slugChanged = isset($clean['slug']) && $clean['slug'] !== $storedSlug;
             if ($slugChanged) {
@@ -300,7 +358,12 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
             }
             if ($slugChanged) $assigned[$scope][$clean['slug']] = true;
 
-            $write = ['parentId' => $id, 'language' => $language, 'clean' => $clean, 'sourceHash' => translationSource($entity, $parent)];
+            // A slug-only edit says nothing about the English text: a stale translation stays stale
+            $sourceHash = translationSource($entity, $parent);
+            if ($stored !== null && $changed === ['slug'] && (string)($stored["{$t}_sourceHash"] ?? '') !== '') {
+                $sourceHash = (string)$stored["{$t}_sourceHash"];
+            }
+            $write = ['parentId' => $id, 'language' => $language, 'clean' => $clean, 'sourceHash' => $sourceHash];
             if (isset($clean['slug'])) $withSlug[] = $write;
             else $withoutSlug[] = $write;
         }

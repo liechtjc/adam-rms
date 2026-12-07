@@ -281,6 +281,25 @@ $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
 check('numeric id no errors', [], $r['errors']);
 check('numeric id and empty row', [[2, 1], [4, 3]], array_map(fn($row) => [$row['row'], $row['id']], $r['rows']));
 
+// Export time (meta B3): read as a Unix time; files without it (earlier exports) give null
+$r = translationReadWorkbook(save(buildTranslationWorkbook('assetTypes', $typeParents, $typeRows, [$fr], '2026-12-07T10:15:30Z')), 'assetTypes', $codes);
+check('exported at no errors', [], $r['errors']);
+check('exported at read', gmmktime(10, 15, 30, 12, 7, 2026), $r['exportedAt']);
+$book = $typeBook();
+$book->getSheetByName('meta')->setCellValueExplicit('A3', '', DataType::TYPE_STRING);
+$book->getSheetByName('meta')->setCellValueExplicit('B3', '', DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('no export time accepted', [], $r['errors']);
+check('no export time is null', null, $r['exportedAt']);
+check('no export time rows', 2, count($r['rows']));
+foreach (['yesterday', '2026-13-45T10:00:00Z', '2026-12-07 10:15:30'] as $bad) {
+    $book = $typeBook();
+    $book->getSheetByName('meta')->setCellValueExplicit('B3', $bad, DataType::TYPE_STRING);
+    $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+    check("bad export time '$bad' error", ['This file\'s export time is not recognised: export a new file'], $r['errors']);
+    check("bad export time '$bad' rows", [], $r['rows']);
+}
+
 // Not a spreadsheet at all
 $path = tempPath();
 file_put_contents($path, "id,English name\n1,A\n");
@@ -482,5 +501,38 @@ $map = ['new' => 'new', 'updated' => 'updated', 'unchanged' => 'unchanged', 'ski
 foreach ($p['lines'] as $l) $counted[$map[$l['type']]]++;
 check('summary matches lines', $counted, $p['summary']);
 check('mixed summary', $summary(1, 1, 0, 1, 1, 2), $p['summary']);
+
+// Stale file: a stored row changed after the file was exported is never overwritten by it
+$exportedAt = 1_800_000_000;
+$changedLater = [9 => ['fr' => [
+    "{$t}_name" => 'Objectif', "{$t}_slug" => 'objectif', "{$t}_description" => 'Texte', "{$t}_sourceHash" => 'old',
+    "{$t}_updatedUnix" => (string)($exportedAt + 60),
+]]];
+$p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif ancien']])], $parentsById, $changedLater, $codes, $taken, ['exportedAt' => $exportedAt]);
+check('changed since export line', [['row' => 3, 'id' => 9, 'language' => 'fr', 'type' => 'error', 'message' => 'Row 3, fr: changed since this file was exported (export the sheet again)']], $p['lines']);
+check('changed since export no writes', [], $p['writes']);
+check('changed since export summary', $summary(0, 0, 0, 0, 0, 1), $p['summary']);
+// ... a slug change too
+$p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif', 'slug' => 'objectif-ancien']])], $parentsById, $changedLater, $codes, $taken, ['exportedAt' => $exportedAt]);
+check('changed since export slug', [[3, 'fr', 'error']], $types($p));
+check('changed since export slug no writes', [], $p['writes']);
+// The same values as stored would overwrite nothing: unchanged, not an error
+$p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif', 'slug' => 'objectif', 'description' => 'Texte']])], $parentsById, $changedLater, $codes, $taken, ['exportedAt' => $exportedAt]);
+check('changed since export but same values', [[3, 'fr', 'unchanged']], $types($p));
+// Other languages of the row, and languages without a stored row, are still imported
+$p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif ancien'], 'de' => ['name' => 'Linse']])], $parentsById, $changedLater, $codes, $taken, ['exportedAt' => $exportedAt]);
+check('changed since export other language', [[3, 'fr', 'error'], [3, 'de', 'new']], $types($p));
+// Stored before (or at) the export time: written as usual
+foreach ([$exportedAt, $exportedAt - 3600] as $when) {
+    $changedLater[9]['fr']["{$t}_updatedUnix"] = (string)$when;
+    $p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif 5']])], $parentsById, $changedLater, $codes, $taken, ['exportedAt' => $exportedAt]);
+    check("stored at export - " . ($exportedAt - $when) . " s is updated", [[3, 'fr', 'updated']], $types($p));
+}
+// A file without an export time is not checked
+$changedLater[9]['fr']["{$t}_updatedUnix"] = (string)($exportedAt + 60);
+$p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif 5']])], $parentsById, $changedLater, $codes, $taken, ['exportedAt' => null]);
+check('no export time no check', [[3, 'fr', 'updated']], $types($p));
+$p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif 5']])], $parentsById, $changedLater, $codes, $taken);
+check('no options no check', [[3, 'fr', 'updated']], $types($p));
 
 echo "OK\n";

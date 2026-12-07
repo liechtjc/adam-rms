@@ -17,8 +17,8 @@ check('headers asset types', ['id', 'English name', 'English description', 'name
 check('headers categories', ['id', 'English name', 'name_fr', 'slug_fr', 'name_de', 'slug_de'], translationWorkbookHeaders('assetCategories', $languages));
 check('headers groups', ['id', 'English name', 'name_fr', 'slug_fr', 'name_de', 'slug_de'], translationWorkbookHeaders('assetCategoriesGroups', $languages));
 
-function roundTrip(string $entity, array $parents, array $rows, array $languages) {
-    $book = buildTranslationWorkbook($entity, $parents, $rows, $languages);
+function roundTrip(string $entity, array $parents, array $rows, array $languages, ?string $exportedAt = null) {
+    $book = buildTranslationWorkbook($entity, $parents, $rows, $languages, $exportedAt);
     $file = tempnam(sys_get_temp_dir(), 'tw') . '.xlsx';
     IOFactory::createWriter($book, 'Xlsx')->save($file);
     $loaded = IOFactory::load($file);
@@ -65,7 +65,13 @@ check('meta entity label', 'entity', $meta->getCell('A1')->getValue());
 check('meta entity', 'assetTypes', $meta->getCell('B1')->getValue());
 check('meta format label', 'format', $meta->getCell('A2')->getValue());
 check('meta format', '1', (string)$meta->getCell('B2')->getValue());
+check('meta exported label', 'exported', $meta->getCell('A3')->getValue());
+check('meta exported is a UTC ISO time', 1, preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', (string)$meta->getCell('B3')->getValue()));
+check('meta exported type', DataType::TYPE_STRING, $meta->getCell('B3')->getDataType());
 check('active sheet is Translations', 'Translations', $book->getActiveSheet()->getTitle());
+// The export time can be passed in (export.php takes it before reading the rows)
+$stamped = roundTrip('assetTypes', $parents, $rows, $languages, '2026-12-07T10:15:30Z')->getSheetByName('meta');
+check('meta exported given', '2026-12-07T10:15:30Z', $stamped->getCell('B3')->getValue());
 
 // Categories and groups
 foreach (['assetCategories' => 'assetCategoriesTranslations', 'assetCategoriesGroups' => 'assetCategoriesGroupsTranslations'] as $entity => $t) {

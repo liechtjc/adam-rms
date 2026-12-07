@@ -124,8 +124,10 @@ function translationImportCapErrors(array $errors): array {
 /**
  * Reads the Translations sheet of an export workbook. Returns ['rows' => [['row' => <sheet row>,
  * 'id' => int, 'langs' => [<code> => ['name' => string, 'slug' => string, 'description' =>
- * string]]], ...], 'errors' => string[]]. On any error "rows" is empty and nothing may be
- * imported. Rejected: not an .xlsx, a missing or different hidden meta sheet (entity, format 1),
+ * string]]], ...], 'errors' => string[], 'exportedAt' => ?int]. "exportedAt" is the Unix time
+ * of meta B3, null when the file has none (exported before it was added). On any error "rows" is
+ * empty and nothing may be imported. Rejected: not an .xlsx, a missing or different hidden meta
+ * sheet (entity, format 1, an export time that is not one written by the export),
  * a missing column, a language that is not in $languages, more than $maxRows rows, any formula
  * cell, any text that is not valid UTF-8, a missing, non-numeric, non-positive or repeated id.
  * A language whose columns are all absent is not read. Fully empty rows are ignored. Messages
@@ -134,7 +136,7 @@ function translationImportCapErrors(array $errors): array {
  * @param string[] $languages Configured language codes
  */
 function translationReadWorkbook(string $path, string $entity, array $languages, int $maxRows = TRANSLATION_IMPORT_MAX_ROWS): array {
-    $fail = fn(array $errors) => ['rows' => [], 'errors' => translationImportCapErrors($errors)];
+    $fail = fn(array $errors) => ['rows' => [], 'errors' => translationImportCapErrors($errors), 'exportedAt' => null];
     $hasDescription = translationEntity($entity)['hasDescription'];
     $languages = array_values(array_map('strval', $languages));
     $tooManyRows = "The sheet has more than $maxRows rows: split it into several files";
@@ -183,7 +185,7 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
     }
     if ($errors) return $fail($errors);
 
-    // Hidden meta sheet: entity in A1/B1, format in A2/B2
+    // Hidden meta sheet: entity in A1/B1, format in A2/B2, export time in A3/B3
     if (trim(translationImportCellText($meta, 1, 1)) !== 'entity' || trim(translationImportCellText($meta, 1, 2)) !== 'format') {
         return $fail(['This file is not a translations export: its "meta" sheet is not recognised']);
     }
@@ -195,6 +197,13 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
     $format = trim(translationImportCellText($meta, 2, 2));
     if ($format !== TRANSLATION_WORKBOOK_FORMAT) {
         return $fail(["This file uses format \"$format\"; only format " . TRANSLATION_WORKBOOK_FORMAT . ' can be imported: export a new file']);
+    }
+    // Export time in B3 (absent from files exported before it was added: those are not checked)
+    $exportedText = trim(translationImportCellText($meta, 2, 3));
+    $exportedAt = null;
+    if ($exportedText !== '') {
+        $exportedAt = translationImportParseTime($exportedText);
+        if ($exportedAt === null) return $fail(['This file\'s export time is not recognised: export a new file']);
     }
 
     // Header row: columns are found by name, so their order does not matter; other columns are ignored
@@ -269,7 +278,15 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
         $rows[] = ['row' => $r, 'id' => $id, 'langs' => $langs];
     }
     if ($errors) return $fail($errors);
-    return ['rows' => $rows, 'errors' => []];
+    return ['rows' => $rows, 'errors' => [], 'exportedAt' => $exportedAt];
+}
+
+/** Unix time of an export time written by translationWorkbookTime(), or null when it is not one. */
+function translationImportParseTime(string $text): ?int {
+    $time = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $text, new DateTimeZone('UTC'));
+    // The round trip rejects overflowing dates such as month 13, which the parser would roll over
+    if ($time === false || $time->format('Y-m-d\TH:i:s\Z') !== $text) return null;
+    return $time->getTimestamp();
 }
 
 /**
@@ -284,16 +301,22 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
  * $parentsById is reported as not available, whatever the reason. A language with an error
  * is not written; the other languages of the row are. Writes with a supplied slug come first,
  * so a slug proposed on insert can never take one of them. Messages contain raw sheet text.
+ * Stale file: with $options['exportedAt'] (the file's export time), a language that would be
+ * updated although its stored row changed after that time (stored "<t>_updatedUnix" later) is an
+ * error instead, so an older file never overwrites newer work. Identical values stay
+ * "unchanged". Without an export time (older files) nothing is checked.
  *
  * @param array $sheetRows translationReadWorkbook()['rows']
  * @param array $parentsById Normalised translationParents() rows keyed by id (the user's scope)
  * @param array $existingByParent translationRows() output for those ids: [parentId][language] => raw row
  * @param string[] $languages Configured language codes
  * @param callable $takenSlugs function(string $entity, string $language, int $parentId): string[]
+ * @param array $options exportedAt: ?int, Unix time of the file's export (translationReadWorkbook())
  */
-function translationImportPlan(string $entity, array $sheetRows, array $parentsById, array $existingByParent, array $languages, callable $takenSlugs): array {
+function translationImportPlan(string $entity, array $sheetRows, array $parentsById, array $existingByParent, array $languages, callable $takenSlugs, array $options = []): array {
     $e = translationEntity($entity);
     $t = $e['transTable'];
+    $exportedAt = isset($options['exportedAt']) ? (int)$options['exportedAt'] : null;
     $lines = [];
     $withSlug = [];
     $withoutSlug = [];
@@ -351,6 +374,10 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
                 }
             }
             $type = $stored === null ? 'new' : ($changed ? 'updated' : 'unchanged');
+            if ($type === 'updated' && $exportedAt !== null && isset($stored["{$t}_updatedUnix"]) && (int)$stored["{$t}_updatedUnix"] > $exportedAt) {
+                $line($row, $language, 'error', "Row {$row['row']}, $language: changed since this file was exported (export the sheet again)");
+                continue;
+            }
             $line($row, $language, $type, $type === 'updated' ? 'Changed: ' . implode(', ', $changed) : '');
             if ($type === 'unchanged') continue;
             if ($slugChanged && $storedSlug !== '') {

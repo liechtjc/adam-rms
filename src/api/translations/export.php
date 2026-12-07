@@ -51,6 +51,9 @@ if (isset($_POST['limit']) && $_POST['limit'] !== '') {
 $dryRun = (string)($_POST['dryRun'] ?? '0') === '1';
 $escape = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 
+// Taken before anything is read: a row changed while the file is built counts as changed after
+// the export, so the import refuses to overwrite it with this file (see translationImportPlan)
+$exportedAt = translationWorkbookTime();
 $parents = translationParents($entityName, $instanceId, $includeShared);
 $tagReport = null;
 
@@ -117,7 +120,7 @@ if ($dryRun) {
 }
 
 $rowsByParent = translationRows($entityName, array_column($parents, 'id'));
-$spreadsheet = buildTranslationWorkbook($entityName, $parents, $rowsByParent, $languages);
+$spreadsheet = buildTranslationWorkbook($entityName, $parents, $rowsByParent, $languages, $exportedAt);
 
 header("Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 header("Content-Disposition: attachment; filename=translations-" . $entityName . "-" . date('Ymd-His') . ".xlsx");

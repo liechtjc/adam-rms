@@ -75,7 +75,9 @@ $instanceId = (int)$AUTH->data['instance']['instances_id'];
 $parentsById = array_column(translationParents($entityName, $instanceId, $includeShared), null, 'id');
 $scopedIds = array_values(array_filter(array_column($read['rows'], 'id'), fn($id) => isset($parentsById[$id])));
 $existing = $scopedIds ? translationRows($entityName, $scopedIds) : [];
-$plan = translationImportPlan($entityName, $read['rows'], $parentsById, $existing, $languages, 'translationTakenSlugs');
+$plan = translationImportPlan($entityName, $read['rows'], $parentsById, $existing, $languages, 'translationTakenSlugs', [
+    'exportedAt' => $read['exportedAt'],
+]);
 
 $response = [
     'summary' => $plan['summary'],
@@ -125,7 +127,7 @@ $done(true, null, $response);
 /** @OA\Post(
  *     path="/translations/import.php",
  *     summary="Import Translations",
- *     description="Imports catalogue translations from an .xlsx workbook made by the export. mode=preview checks the file and lists what would change without writing anything; mode=apply checks it again and, only when there is no error at all, writes every change in one transaction. Empty cells never remove a stored translation.",
+ *     description="Imports catalogue translations from an .xlsx workbook made by the export. mode=preview checks the file and lists what would change without writing anything; mode=apply checks it again and, only when there is no error at all, writes every change in one transaction. Empty cells never remove a stored translation. A translation changed after the file was exported is reported as an error instead of being overwritten (files without an export time are not checked).",
  *     operationId="importTranslations",
  *     tags={"translations"},
  *     @OA\Response(

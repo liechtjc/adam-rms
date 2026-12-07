@@ -50,7 +50,9 @@ function translationNormaliseParent(array $e, array $row): array {
 }
 
 /**
- * Raw translation rows (table-prefixed keys) as [parentId][language].
+ * Raw translation rows (table-prefixed keys) as [parentId][language], plus "<t>_updatedUnix":
+ * the last change as a Unix time (the TIMESTAMP column converted by MySQL, so it does not depend
+ * on the connection's time zone), compared with an import file's export time.
  *
  * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
  * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
@@ -59,10 +61,11 @@ function translationNormaliseParent(array $e, array $row): array {
 function translationRows(string $entity, array $parentIds): array {
     global $DBLIB;
     $e = translationEntity($entity);
+    $t = $e['transTable'];
     $rows = [];
     foreach (array_chunk(array_map('intval', $parentIds), 1000) as $chunk) {
         $DBLIB->where($e['parentIdColumn'], $chunk, 'IN');
-        foreach ($DBLIB->get($e['transTable']) ?: [] as $row) {
+        foreach ($DBLIB->get($t, null, ["$t.*", "UNIX_TIMESTAMP({$t}_updated) AS {$t}_updatedUnix"]) ?: [] as $row) {
             $rows[(int)$row[$e['parentIdColumn']]][$row["{$e['transTable']}_language"]] = $row;
         }
     }

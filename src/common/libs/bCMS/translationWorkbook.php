@@ -13,6 +13,11 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 const TRANSLATION_WORKBOOK_FORMAT = '1';
 
+/** The current time as written to meta B3: UTC, ISO 8601, whole seconds. */
+function translationWorkbookTime(): string {
+    return gmdate('Y-m-d\TH:i:s\Z');
+}
+
 /**
  * Ordered header row: id, English name, (asset types) English description, then per language
  * name_<code>, slug_<code> and (asset types) description_<code>.
@@ -33,11 +38,17 @@ function translationWorkbookHeaders(string $entity, array $languages): array {
 }
 
 /**
+ * The hidden "meta" sheet holds entity (A1/B1), format (A2/B2) and the export time (A3/B3, UTC,
+ * for example 2026-12-07T10:15:30Z), which the import uses to refuse overwriting rows changed
+ * since the export.
+ *
  * @param array[] $parents Normalised rows from translationParents()
  * @param array $rowsByParent As returned by translationRows(): [parentId][language] => raw row
  * @param array<int, array{code: string}> $languages
+ * @param string|null $exportedAt Export time as written to meta B3; null for now. The caller
+ *        takes it before reading the rows, so a change made while exporting counts as later.
  */
-function buildTranslationWorkbook(string $entity, array $parents, array $rowsByParent, array $languages): Spreadsheet {
+function buildTranslationWorkbook(string $entity, array $parents, array $rowsByParent, array $languages, ?string $exportedAt = null): Spreadsheet {
     $e = translationEntity($entity);
     $t = $e['transTable'];
     $hasDescription = $e['hasDescription'];
@@ -88,6 +99,8 @@ function buildTranslationWorkbook(string $entity, array $parents, array $rowsByP
     $meta->setCellValueExplicit('B1', $entity, DataType::TYPE_STRING);
     $meta->setCellValueExplicit('A2', 'format', DataType::TYPE_STRING);
     $meta->setCellValueExplicit('B2', TRANSLATION_WORKBOOK_FORMAT, DataType::TYPE_STRING);
+    $meta->setCellValueExplicit('A3', 'exported', DataType::TYPE_STRING);
+    $meta->setCellValueExplicit('B3', $exportedAt ?? translationWorkbookTime(), DataType::TYPE_STRING);
     $meta->setSheetState(Worksheet::SHEETSTATE_HIDDEN);
 
     $book->setActiveSheetIndex(0);

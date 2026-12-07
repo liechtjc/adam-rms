@@ -7,7 +7,7 @@
 #   DB_PASSWORD         - Application database password
 #
 # Optional (have defaults):
-#   DB_DATABASE, DB_USERNAME, GIT_BRANCH
+#   DB_DATABASE, DB_USERNAME, GIT_BRANCH, TRANSLATION_LANGUAGES
 #
 # Nightly database backup (see deploy/README.md):
 #   BACKUP_S3_ACCESS_KEY, BACKUP_S3_SECRET_KEY, BACKUP_S3_BUCKET,
@@ -60,6 +60,8 @@ services:
       DB_PORT: "3306"
       DEV_MODE: "false"
       CONFIG_ROOTURL: https://${DOMAIN}
+      # Catalogue translation languages, e.g. fr:required,de:required,it:optional (empty: fr and de, required)
+      TRANSLATION_LANGUAGES: ${TRANSLATION_LANGUAGES:-}
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=traefik-network"

@@ -1060,7 +1060,7 @@
                                             </div>
                                             <div class="input-group">
                                                 <div class="input-group-prepend"><span class="input-group-text">Description</span></div>
-                                                <textarea class="form-control" rows="3" name="assetTypes_description" id="addNewType-description"  placeholder="">{{ asset.assetTypes_description}}</textarea>
+                                                <textarea class="form-control" rows="3" name="assetTypes_description" id="addNewType-description" maxlength="2000" placeholder="">{{ asset.assetTypes_description}}</textarea>
                                             </div>
                                             <div class="input-group">
                                                 <div class="input-group-prepend"><span class="input-group-text">Product Link</span></div>
@@ -1633,13 +1633,36 @@
                     $("#addNewType-dayRate-guide").html("2% = {{ moneySymbol() }}" + ($(this).val()*0.02).toFixed(2));
                     $("#addNewType-weekRate-guide").html("6% = {{ moneySymbol() }}" + ($(this).val()*0.06).toFixed(2));
                 });
+                function showTranslationWarning(warnings, descriptionWarnings) {
+                    var parts = ['Saved.'];
+                    if (descriptionWarnings && descriptionWarnings.length) {
+                        //The format is only reported (never blocks the save); the first three problems are enough to act on
+                        var shown = descriptionWarnings.slice(0, 3);
+                        parts.push('Description format: ' + shown.join('; ') + (descriptionWarnings.length > shown.length ? ' (and ' + (descriptionWarnings.length - shown.length) + ' more)' : '') + '.');
+                    }
+                    if (warnings && warnings.length) parts.push(warnings.join(' ') + ' Use Instances > Translations to update them.');
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        showConfirmButton: false,
+                        timer: 6000,
+                        type: 'warning',
+                        html: $('<span></span>').text(parts.join(' '))
+                    });
+                }
                 $('#saveSettingsButton').on('click', function() {
                     var formData = $("#addNewForm").serializeArray();
                     formData.push({"name": "manufacturers_id", "value":$('#manufacturer').val()}, {"name": "assetTypes_id", "value": "{{asset.assetTypes_id}}"});
                     if (!$('#assetTypeInternalCheck').is(':checked')) formData.push({"name": "assetTypes_internal", "value": "0"});
                     if (!$('#assetTypeInsuredCheck').is(':checked')) formData.push({"name": "assetTypes_insured", "value": "0"});
                     ajaxcall("assets/editAssetType.php", {formData}, function (data) {
-                        location.reload();
+                        var translationWarnings = (data.response && data.response.translationWarnings) || [];
+                        var descriptionWarnings = (data.response && data.response.descriptionWarnings) || [];
+                        if (translationWarnings.length || descriptionWarnings.length) {
+                            //Show the notice first; the reload would otherwise discard it
+                            showTranslationWarning(translationWarnings, descriptionWarnings);
+                            setTimeout(function () { location.reload(); }, 4000);
+                        } else location.reload();
                     }, false);
                 });
                 $('#saveTypeDefinableFieldButton').on('click', function() {

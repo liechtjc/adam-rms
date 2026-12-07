@@ -129,6 +129,10 @@ $(function () {
     var ROOTURL = "{{ CONFIG.ROOTURL }}";
     var MAX_BYTES = 2 * 1024 * 1024;
 
+    // Escaping rule: import.php and export.php HTML-escape the strings they return
+    // (error messages, lines[].message, lines[].language, unknown tags), so those are
+    // inserted as HTML via serverHtml() or directly. Anything else (client-side
+    // messages, error.message of exceptions, line.type) must go through text().
     function text(value) { return $('<div>').text(value).html(); }
     // Server error messages arrive already HTML-escaped (newlines separate items)
     function serverHtml(value) { return String(value).replace(/\n/g, '<br>'); }
@@ -150,6 +154,12 @@ $(function () {
         var $tags = $pane.find('.tr-tags');
         var $tagsInfo = $pane.find('.tr-tags-info');
 
+        // Hint about shared types hidden by the export; only actionable with the shared right
+        function sharedHint(count) {
+            if (!(count > 0)) return '';
+            if ($pane.find('.tr-export-shared').length) return Number(count) + ' of these belong to shared asset types: tick Include shared content';
+            return Number(count) + ' of these belong to shared asset types that you cannot translate.';
+        }
         function exportShared() { return $pane.find('.tr-export-shared').is(':checked'); }
         function currentParentSelect() {
             var mode = $mode.val();
@@ -199,7 +209,7 @@ $(function () {
                 var r = json.response;
                 var html = '<strong>' + Number(r.tags) + ' tags → ' + Number(r.types) + ' asset types</strong>';
                 if (r.unknown && r.unknown.length) html += '<br>Unknown tags: ' + r.unknown.join(', ');
-                if (r.shared > 0) html += '<br>' + Number(r.shared) + ' of these belong to shared asset types: tick Include shared content';
+                if (r.shared > 0) html += '<br>' + sharedHint(r.shared);
                 $tagsInfo.html(alertHtml(r.unknown && r.unknown.length || r.shared > 0 ? 'warning' : 'info', html));
             }).catch(function (error) {
                 if (request === tagsRequest) $tagsInfo.html(alertHtml('danger', text(error.message)));
@@ -223,7 +233,11 @@ $(function () {
             post('export.php', exportParams()).then(function (response) {
                 var type = response.headers.get('Content-Type') || '';
                 if (type.indexOf('application/json') !== -1) {
-                    return parseJson(response).then(function (json) { $message.html(alertHtml('danger', serverHtml(errorOf(json).message))); });
+                    return parseJson(response).then(function (json) {
+                        var error = errorOf(json);
+                        var hint = sharedHint(error.shared);
+                        $message.html(alertHtml('danger', serverHtml(error.message) + (hint ? '<br>' + hint : '')));
+                    });
                 }
                 if (!response.ok) throw new Error('The export failed (HTTP ' + response.status + ')');
                 var disposition = response.headers.get('Content-Disposition') || '';
@@ -250,7 +264,14 @@ $(function () {
         var $apply = $pane.find('.tr-apply');
         var $preview = $pane.find('.tr-preview');
         function importShared() { return $pane.find('.tr-import-shared').is(':checked'); }
-        function invalidate() { $apply.prop('disabled', true); }
+        // Bumped whenever the previewed input changes; a response from an older generation is ignored
+        var generation = 0;
+        function invalidate() { generation++; $apply.prop('disabled', true); }
+        function setBusy(busy) {
+            $preview.prop('disabled', busy);
+            $file.prop('disabled', busy);
+            $pane.find('.tr-import-shared').prop('disabled', busy);
+        }
         function renderResult(summary, lines) {
             var html = '<table class="table table-sm table-bordered mb-2"><thead><tr><th>New</th><th>Updated</th><th>Unchanged</th><th>Skipped</th><th>Slug changes</th><th>Errors</th></tr></thead><tbody><tr>' +
                 ['new', 'updated', 'unchanged', 'skipped', 'slugChanges', 'errors'].map(function (key) {
@@ -275,11 +296,15 @@ $(function () {
             body.append('mode', mode);
             body.append('includeShared', importShared() ? '1' : '0');
             body.append('sheet', files[0]);
-            $preview.prop('disabled', true);
+            var sentGeneration = generation;
+            setBusy(true);
             $apply.prop('disabled', true);
             return post('import.php', body).then(parseJson).then(function (json) { return json; }, function (error) {
                 return {result: false, error: {message: text(error.message)}};
-            }).then(function (json) { $preview.prop('disabled', false); return json; });
+            }).then(function (json) {
+                setBusy(false);
+                return {json: json, current: sentGeneration === generation};
+            });
         }
 
         $file.on('change', function () {
@@ -297,7 +322,9 @@ $(function () {
             $result.empty();
             var sending = sendImport('preview');
             if (!sending) return;
-            sending.then(function (json) {
+            sending.then(function (outcome) {
+                if (!outcome.current) return; // the file or option changed meanwhile: show nothing, keep Apply disabled
+                var json = outcome.json;
                 if (!json.result) {
                     var error = errorOf(json);
                     $result.html(alertHtml('danger', serverHtml(error.message)) + (error.summary ? renderResult(error.summary, error.lines) : ''));
@@ -313,7 +340,9 @@ $(function () {
         $apply.on('click', function () {
             var sending = sendImport('apply');
             if (!sending) return;
-            sending.then(function (json) {
+            sending.then(function (outcome) {
+                if (!outcome.current) return;
+                var json = outcome.json;
                 if (!json.result) {
                     var error = errorOf(json);
                     $result.html(alertHtml('danger', serverHtml(error.message)) + (error.summary ? renderResult(error.summary, error.lines) : ''));

@@ -34,4 +34,15 @@ $r = parseTagInput("A-1 hello");
 check('good tags survive a bad entry', ['A-1'], $r['tags']);
 check('bad entry reported', 1, count($r['errors']));
 check('empty string', ['tags' => [], 'errors' => []], parseTagInput(""));
+// A hyphen with spaces, an en dash or an em dash between two tags is a range; ";" separates entries
+check('spaced hyphen range', ['A-0900', 'A-0901', 'A-0902'], parseTagInput("A-0900 - A-0902")['tags']);
+check('spaced hyphen range no errors', [], parseTagInput("A-0900 - A-0902")['errors']);
+check('hyphen spaced on one side', ['A-0900', 'A-0901'], parseTagInput("A-0900 -A-0901")['tags']);
+check('en dash range', ['A-0900', 'A-0901', 'A-0902'], parseTagInput("A-0900\u{2013}A-0902")['tags']);
+check('spaced en dash range', ['A-0900', 'A-0901'], parseTagInput("A-0900 \u{2013} A-0901")['tags']);
+check('em dash range', ['A-0900', 'A-0901'], parseTagInput("A-0900\u{2014}A-0901")['tags']);
+check('semicolons', ['A-1', 'B-2', 'C-3'], parseTagInput("A-1;B-2 ; C-3;")['tags']);
+check('semicolons no errors', [], parseTagInput("A-1;B-2 ; C-3;")['errors']);
+check('mixed separators and ranges', ['A-1', 'A-2', 'B-7', 'C-1', 'C-2'], parseTagInput("A-1 - A-2; B-7, C-1\u{2013}C-2")['tags']);
+check('hyphen inside a tag untouched', ['A-0094', 'B-0001'], parseTagInput("A-0094 B-0001")['tags']);
 echo "OK\n";

@@ -178,10 +178,12 @@ function translationWarnings(string $entity, int $parentId): array {
 
 /**
  * Resolves asset tags to asset type ids, using the business's own non-deleted assets only.
- * Tags compare case-insensitively.
+ * Tags compare case-insensitively, and spaces around a stored tag are ignored.
  *
- * Case-insensitive matching relies on the assets_tag column collation (latin1_swedish_ci); tags
- * the collation matches but whose PHP keys differ are reported as unknown (fails safe).
+ * Case-insensitive matching relies on the assets_tag column collation (utf8mb4_0900_ai_ci, which
+ * also ignores accents). That collation is NO PAD: a trailing space counts, so the stored tag is
+ * trimmed on both sides of the comparison. Tags the collation matches but whose PHP keys differ
+ * are reported as unknown (fails safe).
  *
  * @return array{types: int[], unknown: string[]}
  */
@@ -191,9 +193,9 @@ function translationTagsToAssetTypes(array $tags, int $instanceId): array {
     foreach (array_chunk(array_values(array_unique(array_map('strval', $tags))), 1000) as $chunk) {
         $DBLIB->where('instances_id', $instanceId);
         $DBLIB->where('assets_deleted', 0);
-        $DBLIB->where('assets_tag', $chunk, 'IN');
+        $DBLIB->where('TRIM(assets_tag)', $chunk, 'IN');
         foreach ($DBLIB->get('assets', null, ['assets_tag', 'assetTypes_id']) ?: [] as $row) {
-            $typeByTag[mb_strtolower((string)$row['assets_tag'], 'UTF-8')] = (int)$row['assetTypes_id'];
+            $typeByTag[mb_strtolower(trim((string)$row['assets_tag']), 'UTF-8')] = (int)$row['assetTypes_id'];
         }
     }
     $types = [];

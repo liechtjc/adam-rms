@@ -5,9 +5,10 @@
  */
 
 /**
- * Turns free text into a list of asset tags. Entries are separated by newlines, commas or
- * whitespace. A range is written "X to Y", "X..Y" or "X-Y" (both ends are tags), for example
- * "A-0900 to A-0910" or "A-0900-A0910". Tags are uppercased, de-duplicated and keep their order.
+ * Turns free text into a list of asset tags. Entries are separated by newlines, commas,
+ * semicolons or whitespace. A range is written "X to Y", "X..Y", "X-Y", "X - Y" or with an en or
+ * em dash (both ends are tags), for example "A-0900 to A-0910", "A-0900 – A-0910" or
+ * "A-0900-A0910". Tags are uppercased, de-duplicated and keep their order.
  * Every tag of a range gets the zero-padding width of the range start (no padding is added).
  * Returns ['tags' => string[], 'errors' => string[]]; each error is one string naming its input.
  */
@@ -15,9 +16,13 @@ function parseTagInput(string $input, int $maxExpansion = 500): array {
     $tags = [];
     $errors = [];
     $tagShape = '[A-Za-z]+-?\d+';
-    // "X to Y" contains spaces, so it is turned into "X..Y" before splitting on whitespace
+    // Range words and dashes with spaces would be split apart, so they become "X..Y" first.
+    // En and em dashes become hyphens (replaced as bytes, so invalid UTF-8 cannot break it);
+    // a hyphen with a space on at least one side is a range
+    $input = str_replace(["\u{2013}", "\u{2014}"], '-', $input);
     $input = preg_replace('/\s+to\s+/i', '..', $input);
-    foreach (preg_split('/[\s,]+/', $input, -1, PREG_SPLIT_NO_EMPTY) as $entry) {
+    $input = preg_replace('/\s+-\s*|\s*-\s+/', '..', $input);
+    foreach (preg_split('/[\s,;]+/', $input, -1, PREG_SPLIT_NO_EMPTY) as $entry) {
         if (preg_match("/^($tagShape)(?:\.\.|-)($tagShape)$/", $entry, $m)) {
             $range = expandTagRange($m[1], $m[2], $maxExpansion, $entry);
             if (is_string($range)) $errors[] = $range;

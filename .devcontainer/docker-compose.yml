@@ -39,6 +39,8 @@ services:
       - DB_PASSWORD=pass
       - DB_PORT=3306
       - DEV_MODE=true
+      # Catalogue translation languages; it is optional here to try the Italian case
+      - TRANSLATION_LANGUAGES=fr:required,de:required,it:optional
       # CONFIG_ROOTURL is intentionally NOT set here so the app auto-detects
       # from $_SERVER['HTTP_HOST']. This ensures it works whether accessed via
       # localhost:8080 (Docker Desktop) or 192.168.64.2:8080 (Colima).

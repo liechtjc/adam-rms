@@ -67,7 +67,7 @@
                     </div>
                     <div class="input-group">
                         <div class="input-group-prepend"><span class="input-group-text">Description</span></div>
-                        <textarea class="form-control" rows="3" name="assetTypes_description" id="addNewType-description"  placeholder=""></textarea>
+                        <textarea class="form-control" rows="3" name="assetTypes_description" id="addNewType-description" maxlength="2000" placeholder=""></textarea>
                     </div>
                     <div class="input-group">
                         <div class="input-group-prepend"><span class="input-group-text">Product Link</span></div>
@@ -308,14 +308,21 @@
                 timer: 3000
             });
 
-            function showTranslationWarning(warnings) {
+            function showTranslationWarning(warnings, descriptionWarnings) {
+                var parts = ['Saved.'];
+                if (descriptionWarnings && descriptionWarnings.length) {
+                    //The format is only reported (never blocks the save); the first three problems are enough to act on
+                    var shown = descriptionWarnings.slice(0, 3);
+                    parts.push('Description format: ' + shown.join('; ') + (descriptionWarnings.length > shown.length ? ' (and ' + (descriptionWarnings.length - shown.length) + ' more)' : '') + '.');
+                }
+                if (warnings && warnings.length) parts.push(warnings.join(' ') + ' Use Instances > Translations to update them.');
                 Swal.fire({
                     toast: true,
                     position: 'top-end',
                     showConfirmButton: false,
                     timer: 6000,
                     type: 'warning',
-                    html: $('<span></span>').text('Saved. ' + warnings.join(' ') + ' Use Instances > Translations to update them.')
+                    html: $('<span></span>').text(parts.join(' '))
                 });
             }
 
@@ -344,9 +351,11 @@
                         $("#assetType").select2("trigger", "select", {
                             data: { id: data.response['assetTypes_id'], text:$("#addNewType-name").val() }
                         });
-                        if (data.response.translationWarnings && data.response.translationWarnings.length) {
+                        var translationWarnings = data.response.translationWarnings || [];
+                        var descriptionWarnings = data.response.descriptionWarnings || [];
+                        if (translationWarnings.length || descriptionWarnings.length) {
                             //Replaces the success toast (a second toast would dismiss it)
-                            showTranslationWarning(data.response.translationWarnings);
+                            showTranslationWarning(translationWarnings, descriptionWarnings);
                         } else {
                             Toast.fire({
                                 type: 'success',

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../apiHeadSecure.php';
 require_once __DIR__ . '/../../common/libs/bCMS/translationStore.php';
+require_once __DIR__ . '/../../common/libs/bCMS/assetDescription.php';
 
 if (!$AUTH->instancePermissionCheck("ASSETS:ASSET_TYPES:CREATE")) die("Sorry - you can't access this page");
 
@@ -42,6 +43,9 @@ $array['assetTypes_weekRate'] = $moneyParser->parse(($array['assetTypes_weekRate
 $array['assetTypes_internal'] = (isset($array['assetTypes_internal']) && $array['assetTypes_internal'] == '1') ? 1 : 0;
 $array['assetTypes_insured'] = (isset($array['assetTypes_insured']) && $array['assetTypes_insured'] == '1') ? 1 : 0;
 if ($array['assetTypes_insured'] && $array['assetTypes_value'] == 0) finish(false, ["code" => "VALIDATION-ERROR", "message" => "A value must be set to mark an asset type as insured"]);
+// English description: too long is refused, format problems are only reported back
+$descriptionCheck = assetDescriptionSaveCheck($array['assetTypes_description'] ?? null);
+if ($descriptionCheck['error'] !== null) finish(false, ["code" => "VALIDATION-ERROR", "message" => $descriptionCheck['error']]);
 
 $result = $DBLIB->insert("assetTypes", array_intersect_key( $array, array_flip( ['assetTypes_name','assetTypes_productLink','assetCategories_id','manufacturers_id','assetTypes_description','assetTypes_definableFields','assetTypes_mass','assetTypes_inserted','assetTypes_currency',"instances_id","assetTypes_dayRate","assetTypes_weekRate","assetTypes_value","assetTypes_internal","assetTypes_insured"] ) ));
 if (!$result) finish(false, ["code" => "INSERT-FAIL", "message"=> "Could not insert asset type"]);
@@ -51,7 +55,7 @@ try {
 } catch (\Throwable $e) {
     $translationWarnings = [];
 }
-finish(true, null, ["assetTypes_id" => $result, "translationWarnings" => $translationWarnings]);
+finish(true, null, ["assetTypes_id" => $result, "translationWarnings" => $translationWarnings, "descriptionWarnings" => $descriptionCheck['warnings']]);
 
 /** @OA\Post(
  *     path="/assets/newAssetType.php", 

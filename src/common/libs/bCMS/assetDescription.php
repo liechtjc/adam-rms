@@ -122,6 +122,19 @@ function validateAssetDescription(string $text, int $max = ASSET_DESCRIPTION_MAX
     return $errors;
 }
 
+/**
+ * Check of an English description before it is saved (editAssetType.php, newAssetType.php).
+ * Returns ['error' => ?string, 'warnings' => string[]]: an error when the text is longer than
+ * $max characters once "\r\n" is normalised (the save is refused), otherwise the format problems
+ * as warnings only. The format never blocks a save: legacy text fails it until it is converted.
+ */
+function assetDescriptionSaveCheck(?string $text, int $max = ASSET_DESCRIPTION_MAX): array {
+    $text = str_replace("\r\n", "\n", (string)$text);
+    if (mb_strlen($text) > $max) return ['error' => 'The description is too long (maximum ' . $max . ' characters)', 'warnings' => []];
+    if (trim($text) === '') return ['error' => null, 'warnings' => []];
+    return ['error' => null, 'warnings' => validateAssetDescription($text, $max)];
+}
+
 /** Formatting clean-up for converted text: bullets, trailing spaces and runs of blank lines. */
 function assetDescriptionNormaliseBlock(array $lines): string {
     $out = [];

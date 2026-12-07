@@ -133,4 +133,20 @@ check('list items not reported', false, in_array('- Weight: 650 g', $r['unrecogn
 check('no extra unrecognised', 4, count($r['unrecognised']));
 check('clean lists report nothing', [], convertLegacyDescription("Included:\n- A\n\nSpecification:\n- B: c")['unrecognised']);
 check('description text not reported', [], convertLegacyDescription("Description:\nFree text here")['unrecognised']);
+
+// Check before an English description is saved: too long blocks, the format only warns
+check('save check null', ['error' => null, 'warnings' => []], assetDescriptionSaveCheck(null));
+check('save check empty', ['error' => null, 'warnings' => []], assetDescriptionSaveCheck(''));
+check('save check valid', ['error' => null, 'warnings' => []], assetDescriptionSaveCheck("## Included\r\n- Lens cap\r\n\r\n## Description\r\nSharp."));
+$legacy = assetDescriptionSaveCheck("Included:\r\n- Lens cap");
+check('save check legacy not blocked', null, $legacy['error']);
+check('save check legacy warns', true, hasError($legacy['warnings'], 'must be written as a heading'));
+// 1,000 lines of "a": 3,000 characters with "\r\n", 2,000 once normalised to "\n"
+check('save check CRLF counts once', null, assetDescriptionSaveCheck(str_repeat("a\r\n", 1000))['error']);
+check('save check CRLF over the limit', true, assetDescriptionSaveCheck(str_repeat("a\r\n", 1000) . 'b')['error'] !== null);
+check('save check at the limit', null, assetDescriptionSaveCheck(str_repeat('é', ASSET_DESCRIPTION_MAX))['error']);
+$tooLong = assetDescriptionSaveCheck(str_repeat('é', ASSET_DESCRIPTION_MAX + 1));
+check('save check too long', 'The description is too long (maximum 2000 characters)', $tooLong['error']);
+check('save check too long no warnings', [], $tooLong['warnings']);
+check('save check custom limit', true, assetDescriptionSaveCheck('abcd', 3)['error'] !== null);
 echo "OK\n";

@@ -1,0 +1,329 @@
+{% extends "assets/template.twig" %}
+{% block content %}
+{% set entityLabels = {'assetTypes': 'Asset types', 'assetCategories': 'Categories', 'assetCategoriesGroups': 'Groups'} %}
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <ul class="nav nav-pills">
+                    <li class="nav-item"><a class="nav-link" href="{{CONFIG.ROOTURL}}/instances/navigation.php"><i class="fas fa-arrow-left"></i> Back to Settings</a></li>
+                    <li class="nav-item"><a class="nav-link active" href="{{CONFIG.ROOTURL}}/instances/configuration/translations.php">Translations</a></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="row">
+    <div class="col-12 col-lg-10 offset-lg-1">
+        <div class="card card-primary card-outline card-outline-tabs">
+            <div class="card-header p-0 pt-1 border-bottom-0">
+                <ul class="nav nav-tabs" role="tablist">
+                    {% set firstTab = true %}
+                    {% for entity, label in entityLabels %}
+                    {% if translationTabs[entity] %}
+                    <li class="nav-item"><a class="nav-link {{ firstTab ? 'active' : '' }}" id="tr-tab-{{ entity }}" data-toggle="pill" href="#tr-pane-{{ entity }}" role="tab">{{ label }}</a></li>
+                    {% set firstTab = false %}
+                    {% endif %}
+                    {% endfor %}
+                </ul>
+            </div>
+            <div class="card-body">
+                <div class="tab-content">
+                    {% set firstTab = true %}
+                    {% for entity, label in entityLabels %}
+                    {% if translationTabs[entity] %}
+                    <div class="tab-pane fade {{ firstTab ? 'show active' : '' }} tr-pane" id="tr-pane-{{ entity }}" data-entity="{{ entity }}" role="tabpanel">
+                        {% set firstTab = false %}
+                        <div class="row">
+                            <div class="col-12 col-lg-6">
+                                <h5>Export {{ label|lower }}</h5>
+                                <p class="text-muted">Download a spreadsheet to translate. Only the translation columns can be edited.</p>
+                                <div class="form-group">
+                                    <label>What to export</label>
+                                    <select class="form-control tr-mode">
+                                        <option value="all">All</option>
+                                        <option value="untranslated">Untranslated or out of date</option>
+                                        {% if entity == 'assetTypes' %}<option value="tags">Asset tags</option>{% endif %}
+                                        {% if entity == 'assetTypes' %}<option value="category">A category</option>{% endif %}
+                                        {% if entity != 'assetCategoriesGroups' %}<option value="group">A group</option>{% endif %}
+                                    </select>
+                                </div>
+                                {% if entity == 'assetTypes' %}
+                                <div class="form-group tr-parent-category d-none">
+                                    <label>Category</label>
+                                    <select class="form-control tr-parent-select">
+                                        <option value="">Choose a category</option>
+                                        {% for parent in translationCategories %}
+                                        <option value="{{ parent.id }}">{{ parent.name }}{{ parent.shared ? ' (shared)' : '' }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="form-group tr-tags-group d-none">
+                                    <label>Asset tags</label>
+                                    <textarea class="form-control tr-tags" rows="4"></textarea>
+                                    <small class="form-text text-muted">One or more asset tags, or a range such as A-0900 to A-0910; scanning a barcode works too.</small>
+                                    <div class="tr-tags-info mt-2"></div>
+                                </div>
+                                {% endif %}
+                                {% if entity != 'assetCategoriesGroups' %}
+                                <div class="form-group tr-parent-group d-none">
+                                    <label>Group</label>
+                                    <select class="form-control tr-parent-select">
+                                        <option value="">Choose a group</option>
+                                        {% for parent in translationGroups %}
+                                        <option value="{{ parent.id }}">{{ parent.name }}{{ parent.shared ? ' (shared)' : '' }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                {% endif %}
+                                <div class="form-group">
+                                    <label>Languages</label><br>
+                                    {% for language in translationLanguages %}
+                                    <div class="form-check form-check-inline">
+                                        <input type="checkbox" class="form-check-input tr-language" id="tr-{{ entity }}-lang-{{ language.code }}" value="{{ language.code }}" {{ language.required ? 'checked' : '' }}>
+                                        <label class="form-check-label" for="tr-{{ entity }}-lang-{{ language.code }}">{{ language.code|upper }}{{ language.required ? '' : ' (optional)' }}</label>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                                <div class="form-group">
+                                    <label>Maximum rows <small class="text-muted">(optional)</small></label>
+                                    <input type="number" class="form-control tr-limit" style="max-width: 150px;" min="1" step="1">
+                                </div>
+                                {% if translationCanShared %}
+                                <div class="form-group form-check">
+                                    <input type="checkbox" class="form-check-input tr-export-shared" id="tr-{{ entity }}-export-shared" value="1">
+                                    <label class="form-check-label" for="tr-{{ entity }}-export-shared">Include shared content</label>
+                                </div>
+                                {% endif %}
+                                <div class="tr-export-message"></div>
+                                <button type="button" class="btn btn-primary tr-download"><i class="fas fa-download"></i> Download</button>
+                            </div>
+                            <div class="col-12 col-lg-6">
+                                <h5>Import {{ label|lower }}</h5>
+                                <p class="text-muted">Choose the translated spreadsheet (.xlsx, up to 2 MB), preview what would change, then apply it. Nothing is saved until you apply, and an import with any error saves nothing.</p>
+                                <div class="form-group">
+                                    <label>Spreadsheet</label>
+                                    <input type="file" class="form-control-file tr-file" accept=".xlsx">
+                                </div>
+                                {% if translationCanShared %}
+                                <div class="form-group form-check">
+                                    <input type="checkbox" class="form-check-input tr-import-shared" id="tr-{{ entity }}-import-shared" value="1">
+                                    <label class="form-check-label" for="tr-{{ entity }}-import-shared">Include shared content</label>
+                                </div>
+                                {% endif %}
+                                <button type="button" class="btn btn-default tr-preview"><i class="fas fa-search"></i> Preview</button>
+                                <button type="button" class="btn btn-success tr-apply" disabled><i class="fas fa-check"></i> Apply import</button>
+                                <div class="tr-import-result mt-3"></div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+$(function () {
+    var ROOTURL = "{{ CONFIG.ROOTURL }}";
+    var MAX_BYTES = 2 * 1024 * 1024;
+
+    function text(value) { return $('<div>').text(value).html(); }
+    // Server error messages arrive already HTML-escaped (newlines separate items)
+    function serverHtml(value) { return String(value).replace(/\n/g, '<br>'); }
+    function alertHtml(kind, html) { return '<div class="alert alert-' + kind + '">' + html + '</div>'; }
+    function errorOf(json) { return json && json.error ? json.error : {message: 'Unexpected response from the server'}; }
+
+    function post(endpoint, body) {
+        return fetch(ROOTURL + '/api/translations/' + endpoint, {method: 'POST', credentials: 'same-origin', body: body});
+    }
+    function parseJson(response) {
+        return response.json().catch(function () { throw new Error('Unexpected response from the server'); });
+    }
+
+    $('.tr-pane').each(function () {
+        var $pane = $(this);
+        var entity = $pane.data('entity');
+        var $mode = $pane.find('.tr-mode');
+        var $message = $pane.find('.tr-export-message');
+        var $tags = $pane.find('.tr-tags');
+        var $tagsInfo = $pane.find('.tr-tags-info');
+
+        function exportShared() { return $pane.find('.tr-export-shared').is(':checked'); }
+        function currentParentSelect() {
+            var mode = $mode.val();
+            if (mode === 'category') return $pane.find('.tr-parent-category .tr-parent-select');
+            if (mode === 'group') return $pane.find('.tr-parent-group .tr-parent-select');
+            return $();
+        }
+        function exportParams(extra) {
+            var params = new URLSearchParams();
+            var mode = $mode.val();
+            params.append('entity', entity);
+            params.append('mode', mode);
+            $pane.find('.tr-language:checked').each(function () { params.append('languages[]', this.value); });
+            var limit = $.trim($pane.find('.tr-limit').val());
+            if (limit !== '') params.append('limit', limit);
+            params.append('includeShared', exportShared() ? '1' : '0');
+            if (mode === 'tags') params.append('tags', $tags.val());
+            var $parent = currentParentSelect();
+            if ($parent.length) params.append('parentId', $parent.val());
+            if (extra) Object.keys(extra).forEach(function (key) { params.append(key, extra[key]); });
+            return params;
+        }
+
+        // Mode switch: show only the inputs the mode needs
+        function syncMode() {
+            var mode = $mode.val();
+            $pane.find('.tr-parent-category').toggleClass('d-none', mode !== 'category');
+            $pane.find('.tr-parent-group').toggleClass('d-none', mode !== 'group');
+            $pane.find('.tr-tags-group').toggleClass('d-none', mode !== 'tags');
+            $message.empty();
+            if (mode === 'tags') tagsCheck();
+        }
+
+        // Tags: dry run after typing stops
+        var tagsTimer = null;
+        var tagsRequest = 0;
+        function tagsCheck() {
+            clearTimeout(tagsTimer);
+            tagsTimer = setTimeout(runTagsCheck, 500);
+        }
+        function runTagsCheck() {
+            var request = ++tagsRequest;
+            if ($mode.val() !== 'tags' || $.trim($tags.val()) === '') { $tagsInfo.empty(); return; }
+            post('export.php', exportParams({dryRun: '1'})).then(parseJson).then(function (json) {
+                if (request !== tagsRequest) return; // a newer check has been sent
+                if (!json.result) { $tagsInfo.html(alertHtml('warning', serverHtml(errorOf(json).message))); return; }
+                var r = json.response;
+                var html = '<strong>' + Number(r.tags) + ' tags → ' + Number(r.types) + ' asset types</strong>';
+                if (r.unknown && r.unknown.length) html += '<br>Unknown tags: ' + r.unknown.join(', ');
+                if (r.shared > 0) html += '<br>' + Number(r.shared) + ' of these belong to shared asset types: tick Include shared content';
+                $tagsInfo.html(alertHtml(r.unknown && r.unknown.length || r.shared > 0 ? 'warning' : 'info', html));
+            }).catch(function (error) {
+                if (request === tagsRequest) $tagsInfo.html(alertHtml('danger', text(error.message)));
+            });
+        }
+        $mode.on('change', syncMode);
+        $tags.on('input', tagsCheck);
+        $pane.find('.tr-language, .tr-limit').on('change', function () { if ($mode.val() === 'tags') tagsCheck(); });
+        $pane.find('.tr-export-shared').on('change', function () { if ($mode.val() === 'tags') tagsCheck(); });
+
+        // Download
+        $pane.find('.tr-download').on('click', function () {
+            var $button = $(this);
+            $message.empty();
+            var mode = $mode.val();
+            if (!$pane.find('.tr-language:checked').length) { $message.html(alertHtml('warning', 'Select at least one language')); return; }
+            if (mode === 'tags' && $.trim($tags.val()) === '') { $message.html(alertHtml('warning', 'Enter at least one asset tag')); return; }
+            var $parent = currentParentSelect();
+            if ($parent.length && $parent.val() === '') { $message.html(alertHtml('warning', 'Choose a ' + mode + ' first')); return; }
+            $button.prop('disabled', true);
+            post('export.php', exportParams()).then(function (response) {
+                var type = response.headers.get('Content-Type') || '';
+                if (type.indexOf('application/json') !== -1) {
+                    return parseJson(response).then(function (json) { $message.html(alertHtml('danger', serverHtml(errorOf(json).message))); });
+                }
+                if (!response.ok) throw new Error('The export failed (HTTP ' + response.status + ')');
+                var disposition = response.headers.get('Content-Disposition') || '';
+                var match = /filename="?([^";]+)"?/i.exec(disposition);
+                var filename = match ? match[1] : 'translations-' + entity + '.xlsx';
+                return response.blob().then(function (blob) {
+                    var url = URL.createObjectURL(blob);
+                    var link = document.createElement('a');
+                    link.href = url;
+                    link.download = filename;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                });
+            }).catch(function (error) {
+                $message.html(alertHtml('danger', text(error.message)));
+            }).then(function () { $button.prop('disabled', false); });
+        });
+
+        // Import
+        var $file = $pane.find('.tr-file');
+        var $result = $pane.find('.tr-import-result');
+        var $apply = $pane.find('.tr-apply');
+        var $preview = $pane.find('.tr-preview');
+        function importShared() { return $pane.find('.tr-import-shared').is(':checked'); }
+        function invalidate() { $apply.prop('disabled', true); }
+        function renderResult(summary, lines) {
+            var html = '<table class="table table-sm table-bordered mb-2"><thead><tr><th>New</th><th>Updated</th><th>Unchanged</th><th>Skipped</th><th>Slug changes</th><th>Errors</th></tr></thead><tbody><tr>' +
+                ['new', 'updated', 'unchanged', 'skipped', 'slugChanges', 'errors'].map(function (key) {
+                    var cls = key === 'errors' && summary[key] > 0 ? ' class="table-danger"' : '';
+                    return '<td' + cls + '>' + Number(summary[key]) + '</td>';
+                }).join('') + '</tr></tbody></table>';
+            if (lines && lines.length) {
+                html += '<div style="max-height: 320px; overflow: auto;"><table class="table table-sm table-striped"><thead><tr><th>Row</th><th>Language</th><th>Result</th><th>Details</th></tr></thead><tbody>' +
+                    lines.map(function (line) {
+                        return '<tr' + (line.type === 'error' ? ' class="table-danger"' : '') + '><td>' + Number(line.row) + '</td><td>' +
+                            (line.language ? line.language : '') + '</td><td>' + text(line.type) + '</td><td>' + (line.message ? line.message : '') + '</td></tr>';
+                    }).join('') + '</tbody></table></div>';
+            }
+            return html;
+        }
+        function sendImport(mode) {
+            var files = $file[0].files;
+            if (!files.length) { $result.html(alertHtml('warning', 'Choose an .xlsx file to import')); return null; }
+            if (files[0].size > MAX_BYTES) { $result.html(alertHtml('danger', 'The file is larger than 2 MB')); return null; }
+            var body = new FormData();
+            body.append('entity', entity);
+            body.append('mode', mode);
+            body.append('includeShared', importShared() ? '1' : '0');
+            body.append('sheet', files[0]);
+            $preview.prop('disabled', true);
+            $apply.prop('disabled', true);
+            return post('import.php', body).then(parseJson).then(function (json) { return json; }, function (error) {
+                return {result: false, error: {message: text(error.message)}};
+            }).then(function (json) { $preview.prop('disabled', false); return json; });
+        }
+
+        $file.on('change', function () {
+            invalidate();
+            $result.empty();
+            var files = this.files;
+            if (files.length && files[0].size > MAX_BYTES) {
+                $result.html(alertHtml('danger', 'The file is larger than 2 MB'));
+                this.value = '';
+            }
+        });
+        $pane.find('.tr-import-shared').on('change', function () { invalidate(); $result.empty(); });
+
+        $preview.on('click', function () {
+            $result.empty();
+            var sending = sendImport('preview');
+            if (!sending) return;
+            sending.then(function (json) {
+                if (!json.result) {
+                    var error = errorOf(json);
+                    $result.html(alertHtml('danger', serverHtml(error.message)) + (error.summary ? renderResult(error.summary, error.lines) : ''));
+                    return;
+                }
+                var r = json.response;
+                var clean = r.summary.errors === 0;
+                $result.html(alertHtml(clean ? 'info' : 'danger', clean ? 'Preview only: nothing has been saved yet. Apply the import to save these changes.' : 'Fix the errors in the spreadsheet and preview it again: nothing can be applied while there are errors.') + renderResult(r.summary, r.lines));
+                $apply.prop('disabled', !clean);
+            });
+        });
+
+        $apply.on('click', function () {
+            var sending = sendImport('apply');
+            if (!sending) return;
+            sending.then(function (json) {
+                if (!json.result) {
+                    var error = errorOf(json);
+                    $result.html(alertHtml('danger', serverHtml(error.message)) + (error.summary ? renderResult(error.summary, error.lines) : ''));
+                    return; // Apply stays disabled: preview again before another attempt
+                }
+                var s = json.response.summary;
+                $result.html(alertHtml('success', 'Import applied: ' + Number(s['new']) + ' new, ' + Number(s.updated) + ' updated, ' + Number(s.unchanged) + ' unchanged, ' + Number(s.skipped) + ' skipped.') + renderResult(s, json.response.lines));
+            });
+        });
+    });
+});
+</script>
+{% endblock %}

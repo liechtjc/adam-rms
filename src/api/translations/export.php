@@ -78,10 +78,17 @@ switch ($mode) {
         $resolved = translationTagsToAssetTypes($parsed['tags'], $instanceId);
         // Tags can resolve to shared types, which includeShared=0 must not expose
         $allowed = array_flip($resolved['types']);
+        $hiddenShared = 0;
+        if (!$includeShared) {
+            // A count only: tells the page to suggest "Include shared content", names nothing
+            foreach (translationParents($entityName, $instanceId, true) as $candidate) {
+                if ($candidate['instances_id'] === null && isset($allowed[$candidate['id']])) $hiddenShared++;
+            }
+        }
         $parents = array_values(array_filter($parents, fn($p) => isset($allowed[$p['id']])));
-        $tagReport = ['tags' => count($parsed['tags']), 'types' => count($parents), 'unknown' => array_map($escape, $resolved['unknown'])];
+        $tagReport = ['tags' => count($parsed['tags']), 'types' => count($parents), 'unknown' => array_map($escape, $resolved['unknown']), 'shared' => $hiddenShared];
         if (!$parents && !$dryRun) {
-            finish(false, ["code" => "NOT-FOUND", "message" => "No asset type found for these tags. Unknown: " . implode(", ", $tagReport['unknown'])]);
+            finish(false, ["code" => "NOT-FOUND", "message" => "No asset type found for these tags. Unknown: " . implode(", ", $tagReport['unknown']), "shared" => $hiddenShared]);
         }
         break;
     case 'category':

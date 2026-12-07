@@ -169,10 +169,17 @@ Tests are plain PHP scripts in `tests/` (no test framework). Each prints `OK`, o
 ```bash
 docker exec adam-rms_devcontainer-app-1 php /workspace/tests/projectBoard_test.php
 docker exec adam-rms_devcontainer-app-1 php /workspace/tests/maintenanceBoard_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationRules_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationTags_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/assetDescription_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationSheet_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationWorkbook_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationImport_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationCatalog_test.php
 ```
 
-- Nothing runs them automatically: run them after changing the code they cover (`src/common/libs/bCMS/projectBoard.php`, `maintenanceBoard.php`)
-- They cover the dashboard list rules only, not templates, database queries or JavaScript
+- Nothing runs them automatically: run them after changing the code they cover (`src/common/libs/bCMS/projectBoard.php`, `maintenanceBoard.php`, `assetDescription.php`, `translation*.php`)
+- They cover the dashboard list rules and the translation rule libraries (rules, tags, description format, sheet validation, workbook, import planner, catalogue shaping), not templates, database queries or JavaScript; the translation endpoints, page and JavaScript are checked manually on stage
 - For new logic, write the failing test first, and keep the rules in functions that need no database
 
 ## Architecture
@@ -304,6 +311,32 @@ $PAGEDATA['BOARDASSETS'] = buildAssetBoard($statuses, $PAGEDATA['FINANCIALS'], $
 - Additional Hires, Sales and Staff ledger entries render as group rows inside the equipment table (captured once into `ledgerRows`), followed by a recap line (`12 Items, 1 Additional Hire, ...`).
 - Totals block: left = Additional Hires / Sales / Staff + "Other / Additional Total" (`FINANCIALS.extrasTotal`); right = Equipment, Adjustments, Equipment SubTotal, Insurance, Equipment Total (`FINANCIALS.equipmentSubTotal`), then SubTotal excl. VAT, VAT (hidden at 0%) and Grand Total. Quotes stop there; invoices/delivery notes add each payment received, Already Paid and Remaining to be Paid (`payments.total`, which is also the Swiss QR-bill amount).
 - Header order: Project Date, Pick-up / Drop-off, then Coeff.
+
+### Translations
+The catalogue is translated for the Astro site (EN canonical; FR and DE, Italian prepared). AdamRMS stays English-only: translations are site content, edited through spreadsheets on the **Translations** page (`instances/configuration/translations.php`, tile in `instances_navigation.twig`).
+- Three side tables, one per entity: `assetCategoriesGroupsTranslations`, `assetCategoriesTranslations`, `assetTypesTranslations` (migration `20261207100000`). They have no `instances_id` and no `_deleted` on purpose: scope comes from the parent, so every query joins the parent and keeps `(instances_id IS NULL OR instances_id = mine)` and `_deleted = 0`. `UNIQUE(parent, language)`.
+- Slugs are stored and frozen: proposed on first insert, changed later only when the sheet's value differs. `sourceHash` is the MD5 of the trimmed English text (line endings normalised) and marks a translation stale. The English name is pre-filled in exports and a name equal to English never counts as missing. Empty cells never wipe stored data.
+- Languages: env var `TRANSLATION_LANGUAGES`, read with `getenv()` (not the `Config` library), e.g. `fr:required,de:required,it:optional`; unset gives `fr:required,de:required`. Only required languages trigger the save warning.
+- Adding a language (e.g. Italian): add `it:optional` to `TRANSLATION_LANGUAGES` in the stack environment and redeploy (no migration or code change); export untranslated for `it`, translate, import all three entities; then the Astro side (`it.json`, static pages, hero/collection JSON, list emails, `PUBLIC_LOCALES` on stage); for production add `it` to `PUBLIC_LOCALES` and change to `it:required`.
+- Rules without a database live in `src/common/libs/bCMS/`: `translationRules.php` (hash, untranslated rule, language parsing, slugs), `translationTags.php` (tag and range parsing), `assetDescription.php` (format validator, legacy converter), `translationSheet.php`, `translationWorkbook.php` (.xlsx), `translationImport.php` (planner), `translationCatalog.php`; database access in `translationStore.php` and `translationEntities.php`.
+- Endpoints (`src/api/translations/`): `export.php` (.xlsx by selection mode); `import.php` with `mode=preview` (writes nothing) or `mode=apply`, all-or-nothing in one transaction, capped at 2 MB and 2,000 rows, rejecting formula cells, 4-byte (emoji) and control characters, serialised by the MySQL lock `adamrms-translations-import`; `catalog.php` (read-only JSON of own plus shared entities with their translations, for the Astro build).
+- Import details: pre-filled English names are skipped; a slug-only edit does not refresh `sourceHash`, so a stale translation stays stale unless a value differs.
+- Save warning: `editAssetType.php`, `newAssetType.php`, `categories/edit.php` and `categories/groups/edit.php` return `translationWarnings` (non-blocking, required languages only).
+- Permissions (no new ones): `ASSETS:ASSET_TYPES:EDIT` for asset types, `ASSETS:ASSET_CATEGORIES:EDIT` for categories and groups, plus server permission `ASSETS:EDIT:ANY_ASSET_TYPE` for shared content (`instances_id IS NULL`, last writer wins). `catalog.php` needs `ASSETS:ASSET_CATEGORIES:VIEW`, which now also lists the `app-v1` token type.
+- Description format: `## Included` (`- ` items), `## Description`, `## Specification` (`Key: value`), plus `**bold**` and `*italic*`; English keys in every language, limit 2000 characters (`ASSET_DESCRIPTION_MAX`). Text without a `##` heading goes under Description; near-misses such as `Included:` or `## included` are rejected.
+
+#### One-time description conversion (local script, not committed)
+`scripts/convert_asset_descriptions.php` lives in the untracked `scripts/` folder (deliberately not in git; recreate it from this list if lost). It converts legacy `Included:` / `Description:` / `Specification:` descriptions to the `##` format using the committed `convertLegacyDescription` rules.
+- Connects with the app's `DB_*` env vars through a standalone `MysqliDb`; dry run by default (lists rows that would change, `unrecognised` text and rows over the limit; writes nothing).
+- `--apply` first writes `asset-descriptions-backup-<timestamp>.json` beside the script (`--backup-dir <dir>` to change it), then updates the changed rows in one transaction, each guarded by the original text. Rows whose converted text fails validation or exceeds the limit are skipped and need hand editing.
+- `--restore <file>` puts the originals back, only for rows still equal to the converted text.
+- Timing: production is converted only in the combined release with the Astro catalogue work, because the live site still uses the raw description in meta tags and JSON-LD.
+
+#### Rollout (manual steps for the maintainer, not run automatically)
+1. Redeploy stage in Portainer (the migration runs on start).
+2. Dry run of the conversion script on stage; review the `unrecognised` list and fix stray labels by hand.
+3. `--apply` on stage and check a few asset pages.
+4. Production, only in the combined release: take a database dump, dry run, `--apply`, and keep the backup JSON.
 
 ### Audit Logging
 ```php

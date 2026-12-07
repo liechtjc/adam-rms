@@ -120,7 +120,8 @@ try {
 }
 
 try {
-    $bCMS->auditLog("TRANSLATIONS-IMPORT", $entity['transTable'], json_encode($plan['summary']), $AUTH->data['users_userid']);
+    // Counts, plus every slug change (id, language, old -> new): changed URLs cannot be traced otherwise
+    $bCMS->auditLog("TRANSLATIONS-IMPORT", $entity['transTable'], json_encode(['summary' => $plan['summary'], 'slugChanges' => $plan['slugChanges']]), $AUTH->data['users_userid']);
 } catch (\Throwable $e) {
     // The import is committed: report success, keep a trace of the missing audit entry
     error_log('Translations import audit log failed: ' . $e->getMessage());

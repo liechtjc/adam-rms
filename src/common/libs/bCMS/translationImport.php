@@ -292,9 +292,10 @@ function translationImportParseTime(string $text): ?int {
 /**
  * Plans an import without writing anything. Returns ['summary' => [new, updated, unchanged,
  * skipped, slugChanges, errors], 'lines' => [['row', 'id', 'language', 'type', 'message'], ...],
- * 'writes' => [['parentId', 'language', 'clean', 'sourceHash'], ...]]. Line types: new, updated,
- * unchanged, skipped (all cells empty), slugChange (an extra line next to "updated"), error;
- * the summary counts the lines. Only "new" and "updated" produce a write, holding only the
+ * 'writes' => [['parentId', 'language', 'clean', 'sourceHash'], ...], 'slugChanges' => [['id',
+ * 'language', 'old', 'new'], ...]] (one per slugChange line, for the audit log). Line types:
+ * new, updated, unchanged, skipped (all cells empty), slugChange (an extra line next to
+ * "updated"), error; the summary counts the lines. Only "new" and "updated" produce a write, holding only the
  * non-empty fields, so an empty cell never wipes a stored value. A name equal to the English
  * name on its own, for a language with no stored row, is a skipped pre-fill, unless
  * $options['acceptEnglishNames'] is set (then it is written like any name). A write whose only
@@ -324,6 +325,7 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
     $withSlug = [];
     $withoutSlug = [];
     $assigned = [];
+    $slugChanges = [];
     $line = function (array $row, ?string $language, string $type, string $message = '') use (&$lines) {
         $lines[] = ['row' => (int)$row['row'], 'id' => (int)$row['id'], 'language' => $language, 'type' => $type, 'message' => $message];
     };
@@ -386,6 +388,7 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
             if ($type === 'unchanged') continue;
             if ($slugChanged && $storedSlug !== '') {
                 $line($row, $language, 'slugChange', "Slug changes from \"$storedSlug\" to \"{$clean['slug']}\"");
+                $slugChanges[] = ['id' => $id, 'language' => $language, 'old' => $storedSlug, 'new' => $clean['slug']];
             }
             if ($slugChanged) $assigned[$scope][$clean['slug']] = true;
 
@@ -403,5 +406,5 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
     $summary = ['new' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0, 'slugChanges' => 0, 'errors' => 0];
     $keys = ['new' => 'new', 'updated' => 'updated', 'unchanged' => 'unchanged', 'skipped' => 'skipped', 'slugChange' => 'slugChanges', 'error' => 'errors'];
     foreach ($lines as $l) $summary[$keys[$l['type']]]++;
-    return ['summary' => $summary, 'lines' => $lines, 'writes' => array_merge($withSlug, $withoutSlug)];
+    return ['summary' => $summary, 'lines' => $lines, 'writes' => array_merge($withSlug, $withoutSlug), 'slugChanges' => $slugChanges];
 }

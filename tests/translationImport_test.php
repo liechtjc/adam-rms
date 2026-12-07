@@ -402,6 +402,7 @@ check('slug change message', true, str_contains($p['lines'][1]['message'], 'obje
 check('slug change writes', [['parentId' => 9, 'language' => 'fr', 'clean' => ['name' => 'Objectif', 'slug' => 'objectif-neuf'], 'sourceHash' => 'old']], $p['writes']);
 check('slug change summary', $summary(0, 1, 0, 0, 1, 0), $p['summary']);
 check('slug change lookup', [['assetTypes', 'fr', 9]], $calls);
+check('slug change listed for the audit', [['id' => 9, 'language' => 'fr', 'old' => 'objectif', 'new' => 'objectif-neuf']], $p['slugChanges']);
 
 // A slug-only change keeps the STORED sourceHash, so a stale translation stays stale
 $calls = [];
@@ -427,6 +428,18 @@ $noSlug = [9 => ['fr' => ["{$t}_name" => 'Objectif', "{$t}_slug" => null, "{$t}_
 $p = $plan([$row(3, 9, ['fr' => ['slug' => 'objectif']])], 'assetTypes', null, $noSlug);
 check('first slug lines', [[3, 'fr', 'updated']], $types($p));
 check('first slug summary', $summary(0, 1, 0, 0, 0, 0), $p['summary']);
+check('first slug not a slug change', [], $p['slugChanges']);
+// Unchanged, rejected and new rows list no slug change; several changes are all listed in order
+$p = $plan([$row(3, 9, ['fr' => ['name' => 'Objectif', 'slug' => 'objectif', 'description' => 'Texte']])]);
+check('unchanged no slug changes', [], $p['slugChanges']);
+$p = $plan([$row(3, 9, ['fr' => ['slug' => 'taken-slug']]), $row(2, 7, ['fr' => ['slug' => 'neuf']])]);
+check('rejected and new no slug changes', [], $p['slugChanges']);
+$twoStored = [9 => ['fr' => ["{$t}_name" => 'Objectif', "{$t}_slug" => 'objectif', "{$t}_sourceHash" => 'old'], 'de' => ["{$t}_name" => 'Linse', "{$t}_slug" => 'linse', "{$t}_sourceHash" => 'old']]];
+$p = $plan([$row(3, 9, ['fr' => ['slug' => 'objectif-2'], 'de' => ['slug' => 'linse-2']])], 'assetTypes', null, $twoStored);
+check('two slug changes', [
+    ['id' => 9, 'language' => 'fr', 'old' => 'objectif', 'new' => 'objectif-2'],
+    ['id' => 9, 'language' => 'de', 'old' => 'linse', 'new' => 'linse-2'],
+], $p['slugChanges']);
 
 // A validation error blocks only that language of that row
 $p = $plan([$row(2, 7, ['fr' => ['name' => 'Objectif', 'slug' => 'Bad Slug'], 'de' => ['name' => 'Linse']])]);

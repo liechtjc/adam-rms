@@ -255,6 +255,17 @@
     </div>
     {% endif %}
     <script>
+        function showTranslationWarning(warnings) {
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                showConfirmButton: false,
+                timer: 6000,
+                type: 'warning',
+                html: $('<span></span>').text('Saved. ' + warnings.join(' ') + ' Use Instances > Translations to update them.')
+            });
+        }
+
         $(document).ready(function () {
             $('.modal').on('shown.bs.modal', function () {
                 $(this).find('.rms-icon-picker').first().select2({
@@ -314,13 +325,21 @@
             $(".saveEdit-button").click(function () {
                 var formData = $(".edit-form[data-id=" + $(this).data("id") + "]").serializeArray();
                 ajaxcall("categories/edit.php", {formData}, function (data) {
-                    location.reload();
+                    if (data.response && data.response.translationWarnings && data.response.translationWarnings.length) {
+                        //Show the notice first; the reload would otherwise discard it
+                        showTranslationWarning(data.response.translationWarnings);
+                        setTimeout(function () { location.reload(); }, 4000);
+                    } else location.reload();
                 });
             });
             $(".saveEditGroup-button").click(function () {
                 var formData = $(".editGroup-form[data-id=" + $(this).data("id") + "]").serializeArray();
                 ajaxcall("categories/groups/edit.php", {formData}, function (data) {
-                    location.reload();
+                    if (data.response && data.response.translationWarnings && data.response.translationWarnings.length) {
+                        //Show the notice first; the reload would otherwise discard it
+                        showTranslationWarning(data.response.translationWarnings);
+                        setTimeout(function () { location.reload(); }, 4000);
+                    } else location.reload();
                 });
             });
             {% endif %}

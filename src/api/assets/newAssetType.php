@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../apiHeadSecure.php';
+require_once __DIR__ . '/../../common/libs/bCMS/translationStore.php';
 
 if (!$AUTH->instancePermissionCheck("ASSETS:ASSET_TYPES:CREATE")) die("Sorry - you can't access this page");
 
@@ -44,7 +45,13 @@ if ($array['assetTypes_insured'] && $array['assetTypes_value'] == 0) finish(fals
 
 $result = $DBLIB->insert("assetTypes", array_intersect_key( $array, array_flip( ['assetTypes_name','assetTypes_productLink','assetCategories_id','manufacturers_id','assetTypes_description','assetTypes_definableFields','assetTypes_mass','assetTypes_inserted','assetTypes_currency',"instances_id","assetTypes_dayRate","assetTypes_weekRate","assetTypes_value","assetTypes_internal","assetTypes_insured"] ) ));
 if (!$result) finish(false, ["code" => "INSERT-FAIL", "message"=> "Could not insert asset type"]);
-else finish(true, null, ["assetTypes_id" => $result]);
+$translationWarnings = [];
+try {
+    $translationWarnings = translationWarnings('assetTypes', (int)($result));
+} catch (\Throwable $e) {
+    $translationWarnings = [];
+}
+finish(true, null, ["assetTypes_id" => $result, "translationWarnings" => $translationWarnings]);
 
 /** @OA\Post(
  *     path="/assets/newAssetType.php", 

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../apiHeadSecure.php';
 require_once __DIR__ . '/../../common/libs/bCMS/projectFinance.php';
+require_once __DIR__ . '/../../common/libs/bCMS/translationStore.php';
 use Money\Currency;
 use Money\Money;
 use Money\Currencies\ISOCurrencies;
@@ -101,7 +102,13 @@ else {
             $projectFinanceCacher->save();
         }
     }
-    finish(true);
+    $translationWarnings = [];
+    try {
+        $translationWarnings = translationWarnings('assetTypes', (int)($array['assetTypes_id']));
+    } catch (\Throwable $e) {
+        $translationWarnings = [];
+    }
+    finish(true, null, ["translationWarnings" => $translationWarnings]);
 }
 
 /** @OA\Post(

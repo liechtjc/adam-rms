@@ -1633,13 +1633,27 @@
                     $("#addNewType-dayRate-guide").html("2% = {{ moneySymbol() }}" + ($(this).val()*0.02).toFixed(2));
                     $("#addNewType-weekRate-guide").html("6% = {{ moneySymbol() }}" + ($(this).val()*0.06).toFixed(2));
                 });
+                function showTranslationWarning(warnings) {
+                    Swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        showConfirmButton: false,
+                        timer: 6000,
+                        type: 'warning',
+                        html: $('<span></span>').text('Saved. ' + warnings.join(' ') + ' Use Instances > Translations to update them.')
+                    });
+                }
                 $('#saveSettingsButton').on('click', function() {
                     var formData = $("#addNewForm").serializeArray();
                     formData.push({"name": "manufacturers_id", "value":$('#manufacturer').val()}, {"name": "assetTypes_id", "value": "{{asset.assetTypes_id}}"});
                     if (!$('#assetTypeInternalCheck').is(':checked')) formData.push({"name": "assetTypes_internal", "value": "0"});
                     if (!$('#assetTypeInsuredCheck').is(':checked')) formData.push({"name": "assetTypes_insured", "value": "0"});
                     ajaxcall("assets/editAssetType.php", {formData}, function (data) {
-                        location.reload();
+                        if (data.response && data.response.translationWarnings && data.response.translationWarnings.length) {
+                            //Show the notice first; the reload would otherwise discard it
+                            showTranslationWarning(data.response.translationWarnings);
+                            setTimeout(function () { location.reload(); }, 4000);
+                        } else location.reload();
                     }, false);
                 });
                 $('#saveTypeDefinableFieldButton').on('click', function() {

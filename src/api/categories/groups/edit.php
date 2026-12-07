@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../apiHeadSecure.php';
+require_once __DIR__ . '/../../../common/libs/bCMS/translationStore.php';
 
 if (!$AUTH->instancePermissionCheck("ASSETS:ASSET_CATEGORIES:EDIT")) die("404");
 
@@ -16,7 +17,16 @@ $category = $DBLIB->update("assetCategoriesGroups", $array);
 if (!$category) finish(false);
 
 $bCMS->auditLog("EDIT", "assetCategoriesGroups", json_encode($array), $AUTH->data['users_userid']);
-finish(true);
+// Soft deletes reuse this endpoint; a hidden group needs no translation warning
+$translationWarnings = [];
+if (empty($array['assetCategoriesGroups_deleted'])) {
+    try {
+        $translationWarnings = translationWarnings('assetCategoriesGroups', (int)$array['assetCategoriesGroups_id']);
+    } catch (\Throwable $e) {
+        $translationWarnings = [];
+    }
+}
+finish(true, null, ["translationWarnings" => $translationWarnings]);
 
 /** @OA\Post(
  *     path="/categories/edit.php", 

@@ -61,8 +61,9 @@ switch ($mode) {
         $rows = translationRows($entityName, array_column($parents, 'id'));
         $parents = array_values(array_filter($parents, function ($parent) use ($entityName, $entity, $languages, $rows) {
             $hash = translationSource($entityName, $parent);
+            $needsDescription = translationNeedsDescription($entity['hasDescription'], $parent['description'] ?? null);
             foreach ($languages as $language) {
-                if (translationStatus($rows[$parent['id']][$language['code']] ?? null, $hash, $entity['hasDescription']) !== 'ok') return true;
+                if (translationStatus($rows[$parent['id']][$language['code']] ?? null, $hash, $needsDescription) !== 'ok') return true;
             }
             return false;
         }));

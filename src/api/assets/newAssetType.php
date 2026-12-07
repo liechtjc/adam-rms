@@ -47,7 +47,7 @@ $result = $DBLIB->insert("assetTypes", array_intersect_key( $array, array_flip( 
 if (!$result) finish(false, ["code" => "INSERT-FAIL", "message"=> "Could not insert asset type"]);
 $translationWarnings = [];
 try {
-    $translationWarnings = translationWarnings('assetTypes', (int)($result));
+    $translationWarnings = translationWarnings('assetTypes', (int)($result), (int)$AUTH->data['instance']['instances_id']);
 } catch (\Throwable $e) {
     $translationWarnings = [];
 }

@@ -21,7 +21,7 @@ $bCMS->auditLog("EDIT", "assetCategoriesGroups", json_encode($array), $AUTH->dat
 $translationWarnings = [];
 if (empty($array['assetCategoriesGroups_deleted'])) {
     try {
-        $translationWarnings = translationWarnings('assetCategoriesGroups', (int)$array['assetCategoriesGroups_id']);
+        $translationWarnings = translationWarnings('assetCategoriesGroups', (int)$array['assetCategoriesGroups_id'], (int)$AUTH->data['instance']['instances_id']);
     } catch (\Throwable $e) {
         $translationWarnings = [];
     }

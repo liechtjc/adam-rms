@@ -104,7 +104,7 @@ else {
     }
     $translationWarnings = [];
     try {
-        $translationWarnings = translationWarnings('assetTypes', (int)($array['assetTypes_id']));
+        $translationWarnings = translationWarnings('assetTypes', (int)($array['assetTypes_id']), (int)$AUTH->data['instance']['instances_id']);
     } catch (\Throwable $e) {
         $translationWarnings = [];
     }

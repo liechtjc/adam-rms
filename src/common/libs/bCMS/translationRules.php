@@ -41,6 +41,15 @@ function translationStatus(?array $row, string $currentHash, bool $needsDescript
 }
 
 /**
+ * Whether a translation needs a description to count as complete: only when the entity has a
+ * description (asset types) and its English description is not empty. Used for the status only
+ * (export "untranslated" mode and the save warning); the source hash does not depend on it.
+ */
+function translationNeedsDescription(bool $hasDescription, ?string $englishDescription): bool {
+    return $hasDescription && trim((string)$englishDescription) !== '';
+}
+
+/**
  * Parses the TRANSLATION_LANGUAGES setting, for example "fr:required,de:required,it:optional".
  * A bare code counts as required. Codes are lowercased; entries that are not exactly two
  * letters are dropped. Null or empty gives French and German, both required.

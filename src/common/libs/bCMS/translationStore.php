@@ -11,11 +11,13 @@ require_once __DIR__ . '/translationRules.php';
  * and parentId (group id of a category, category id of an asset type, null for a group).
  * Own business only, plus shared rows (instances_id NULL) when $includeShared. Ordered by id.
  * Rows whose referenced parent is soft-deleted (a category in a deleted group) are excluded.
+ * With $onlyId, only that parent is returned, and only when it passes the same scope rules.
  */
-function translationParents(string $entity, int $instanceId, bool $includeShared): array {
+function translationParents(string $entity, int $instanceId, bool $includeShared, ?int $onlyId = null): array {
     global $DBLIB;
     $e = translationEntity($entity);
     $p = $e['parentTable'];
+    if ($onlyId !== null) $DBLIB->where("$p.{$e['parentIdColumn']}", $onlyId);
     if ($e['refDeletedColumn']) {
         $DBLIB->join($e['refTable'], "$p.{$e['parentRefColumn']} = {$e['refTable']}.{$e['parentRefColumn']}", 'LEFT');
         $DBLIB->where("({$e['refTable']}.{$e['refDeletedColumn']} IS NULL OR {$e['refTable']}.{$e['refDeletedColumn']} = 0)");
@@ -154,19 +156,17 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
  * One message listing the required languages that are missing or out of date, for example
  * "Not translated: fr (missing), de (stale)"; empty array when nothing to report.
  *
- *
- * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
- * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
- * checked by the caller.
+ * Scoped like translationParents($entity, $instanceId, true): a parent of another business, a
+ * soft-deleted one or one under a deleted group gives an empty array (no status leaks out).
  *
  * @return string[]
  */
-function translationWarnings(string $entity, int $parentId): array {
-    $parent = translationParent($entity, $parentId);
+function translationWarnings(string $entity, int $parentId, int $instanceId): array {
+    $parent = translationParents($entity, $instanceId, true, $parentId)[0] ?? null;
     if ($parent === null) return [];
     $hash = translationSource($entity, $parent);
     $rows = translationRows($entity, [$parentId])[$parentId] ?? [];
-    $needsDescription = translationEntity($entity)['hasDescription'];
+    $needsDescription = translationNeedsDescription(translationEntity($entity)['hasDescription'], $parent['description'] ?? null);
     $problems = [];
     foreach (parseTranslationLanguages(getenv('TRANSLATION_LANGUAGES') ?: null) as $language) {
         if (!$language['required']) continue;

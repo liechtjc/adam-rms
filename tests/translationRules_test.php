@@ -34,6 +34,14 @@ check('prefixed row with extra key ok', 'ok', translationStatus($withShort, $has
 $extra = $empty; $extra['assetTypesTranslations_descriptionExtra'] = 'More';
 check('descriptionExtra key ignored', 'incomplete', translationStatus($extra, $hash, true));
 
+// A translated description is needed only when the entity has one and the English one is not empty
+check('needs description', true, translationNeedsDescription(true, "## Included\n- Lens cap"));
+check('empty English description needs none', false, translationNeedsDescription(true, ''));
+check('blank English description needs none', false, translationNeedsDescription(true, " \r\n\t "));
+check('null English description needs none', false, translationNeedsDescription(true, null));
+check('no description column needs none', false, translationNeedsDescription(false, 'Text'));
+check('empty English description: empty translation is ok', 'ok', translationStatus($empty, $hash, translationNeedsDescription(true, '')));
+
 // Languages
 check('unset is fr and de required', [['code' => 'fr', 'required' => true], ['code' => 'de', 'required' => true]], parseTranslationLanguages(null));
 check('empty is fr and de required', [['code' => 'fr', 'required' => true], ['code' => 'de', 'required' => true]], parseTranslationLanguages(' '));

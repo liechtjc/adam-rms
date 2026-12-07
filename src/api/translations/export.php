@@ -104,7 +104,8 @@ switch ($mode) {
         if ($entityName === 'assetCategories') {
             $parents = array_values(array_filter($parents, fn($p) => $p['parentId'] === $parentId));
         } else {
-            $categories = translationParents('assetCategories', $instanceId, $includeShared);
+            // Shared categories too: they only filter, the exported rows stay in the user's scope
+            $categories = translationParents('assetCategories', $instanceId, true);
             $categoryIds = [];
             foreach ($categories as $category) if ($category['parentId'] === $parentId) $categoryIds[$category['id']] = true;
             $parents = array_values(array_filter($parents, fn($p) => $p['parentId'] !== null && isset($categoryIds[$p['parentId']])));
@@ -118,6 +119,8 @@ if ($dryRun) {
     if ($mode === 'tags') finish(true, null, $tagReport);
     finish(true, null, ['rows' => count($parents)]);
 }
+// A workbook with a header only would look like a successful export
+if (!$parents) finish(false, ["code" => "NOT-FOUND", "message" => "Nothing to export"]);
 
 $rowsByParent = translationRows($entityName, array_column($parents, 'id'));
 $spreadsheet = buildTranslationWorkbook($entityName, $parents, $rowsByParent, $languages, $exportedAt);

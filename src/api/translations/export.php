@@ -150,7 +150,7 @@ exit;
  *     @OA\Parameter(name="entity", in="query", description="assetTypes, assetCategories or assetCategoriesGroups", required="true", @OA\Schema(type="string")),
  *     @OA\Parameter(name="languages[]", in="query", description="Language codes to export, from the configured languages", required="true", @OA\Schema(type="array", @OA\Items(type="string"))),
  *     @OA\Parameter(name="mode", in="query", description="all, untranslated, tags (asset types), category (asset types) or group", required="false", @OA\Schema(type="string")),
- *     @OA\Parameter(name="tags", in="query", description="Asset tags and ranges, for mode tags", required="false", @OA\Schema(type="string")),
+ *     @OA\Parameter(name="tags", in="query", description="Asset tags (any text, separated by newlines, commas or semicolons), for mode tags", required="false", @OA\Schema(type="string")),
  *     @OA\Parameter(name="parentId", in="query", description="Category id (mode category) or group id (mode group)", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="includeShared", in="query", description="1 to include shared rows; needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="limit", in="query", description="Maximum number of rows", required="false", @OA\Schema(type="integer")),

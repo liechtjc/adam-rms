@@ -350,6 +350,15 @@ check('no slug, no lookup', [], $calls);
 $p = $plan([$row(2, 7, ['fr' => ['name' => '  Lens '], 'de' => ['name' => 'Lens']])]);
 check('prefill trimmed', [[2, 'fr', 'skipped'], [2, 'de', 'skipped']], $types($p));
 check('prefill no writes', [], $p['writes']);
+// ... unless names equal to English are accepted explicitly: then it is a translation like any other
+$p = translationImportPlan('assetTypes', [$row(2, 7, ['fr' => ['name' => ' Lens'], 'de' => ['name' => 'Linse']])], $parentsById, $existing, $codes, $taken, ['acceptEnglishNames' => true]);
+check('accept english names lines', [[2, 'fr', 'new'], [2, 'de', 'new']], $types($p));
+check('accept english names writes', [
+    ['parentId' => 7, 'language' => 'fr', 'clean' => ['name' => 'Lens'], 'sourceHash' => $hash7],
+    ['parentId' => 7, 'language' => 'de', 'clean' => ['name' => 'Linse'], 'sourceHash' => $hash7],
+], $p['writes']);
+$p = translationImportPlan('assetTypes', [$row(2, 7, ['fr' => ['name' => 'Lens']])], $parentsById, $existing, $codes, $taken, ['acceptEnglishNames' => false]);
+check('accept english names off', [[2, 'fr', 'skipped']], $types($p));
 // English name with a slug, or with a description, is written
 $p = $plan([$row(2, 7, ['fr' => ['name' => 'Lens', 'slug' => 'lens-fr'], 'de' => ['name' => 'Lens', 'description' => 'Ein Text']])]);
 check('english name + slug/description lines', [[2, 'fr', 'new'], [2, 'de', 'new']], $types($p));

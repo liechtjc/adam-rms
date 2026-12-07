@@ -111,6 +111,11 @@
                                     <label class="form-check-label" for="tr-{{ entity }}-import-shared">Include shared content</label>
                                 </div>
                                 {% endif %}
+                                <div class="form-group form-check">
+                                    <input type="checkbox" class="form-check-input tr-accept-english" id="tr-{{ entity }}-accept-english" value="1">
+                                    <label class="form-check-label" for="tr-{{ entity }}-accept-english">Accept names equal to English</label>
+                                    <small class="form-text text-muted">Unticked, a name left as the pre-filled English name (with no slug or description) is skipped. Tick it when names read the same in every language, such as product names: they are then imported as translations. With it ticked, importing an exported file you have not changed creates English-named translations for every row and language in the file.</small>
+                                </div>
                                 <button type="button" class="btn btn-default tr-preview"><i class="fas fa-search"></i> Preview</button>
                                 <button type="button" class="btn btn-success tr-apply" disabled><i class="fas fa-check"></i> Apply import</button>
                                 <div class="tr-import-result mt-3"></div>
@@ -264,13 +269,14 @@ $(function () {
         var $apply = $pane.find('.tr-apply');
         var $preview = $pane.find('.tr-preview');
         function importShared() { return $pane.find('.tr-import-shared').is(':checked'); }
+        function acceptEnglish() { return $pane.find('.tr-accept-english').is(':checked'); }
         // Bumped whenever the previewed input changes; a response from an older generation is ignored
         var generation = 0;
         function invalidate() { generation++; $apply.prop('disabled', true); }
         function setBusy(busy) {
             $preview.prop('disabled', busy);
             $file.prop('disabled', busy);
-            $pane.find('.tr-import-shared').prop('disabled', busy);
+            $pane.find('.tr-import-shared, .tr-accept-english').prop('disabled', busy);
         }
         function renderResult(summary, lines) {
             var html = '<table class="table table-sm table-bordered mb-2"><thead><tr><th>New</th><th>Updated</th><th>Unchanged</th><th>Skipped</th><th>Slug changes</th><th>Errors</th></tr></thead><tbody><tr>' +
@@ -295,6 +301,7 @@ $(function () {
             body.append('entity', entity);
             body.append('mode', mode);
             body.append('includeShared', importShared() ? '1' : '0');
+            body.append('acceptEnglishNames', acceptEnglish() ? '1' : '0');
             body.append('sheet', files[0]);
             var sentGeneration = generation;
             setBusy(true);
@@ -316,7 +323,7 @@ $(function () {
                 this.value = '';
             }
         });
-        $pane.find('.tr-import-shared').on('change', function () { invalidate(); $result.empty(); });
+        $pane.find('.tr-import-shared, .tr-accept-english').on('change', function () { invalidate(); $result.empty(); });
 
         $preview.on('click', function () {
             $result.empty();

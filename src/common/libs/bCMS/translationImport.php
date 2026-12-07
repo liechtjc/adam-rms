@@ -296,7 +296,8 @@ function translationImportParseTime(string $text): ?int {
  * unchanged, skipped (all cells empty), slugChange (an extra line next to "updated"), error;
  * the summary counts the lines. Only "new" and "updated" produce a write, holding only the
  * non-empty fields, so an empty cell never wipes a stored value. A name equal to the English
- * name on its own, for a language with no stored row, is a skipped pre-fill. A write whose only
+ * name on its own, for a language with no stored row, is a skipped pre-fill, unless
+ * $options['acceptEnglishNames'] is set (then it is written like any name). A write whose only
  * change is the slug carries the stored sourceHash, any other write the current one. An id missing from
  * $parentsById is reported as not available, whatever the reason. A language with an error
  * is not written; the other languages of the row are. Writes with a supplied slug come first,
@@ -311,12 +312,14 @@ function translationImportParseTime(string $text): ?int {
  * @param array $existingByParent translationRows() output for those ids: [parentId][language] => raw row
  * @param string[] $languages Configured language codes
  * @param callable $takenSlugs function(string $entity, string $language, int $parentId): string[]
- * @param array $options exportedAt: ?int, Unix time of the file's export (translationReadWorkbook())
+ * @param array $options exportedAt: ?int, Unix time of the file's export (translationReadWorkbook());
+ *        acceptEnglishNames: bool, write names equal to English instead of skipping them (default off)
  */
 function translationImportPlan(string $entity, array $sheetRows, array $parentsById, array $existingByParent, array $languages, callable $takenSlugs, array $options = []): array {
     $e = translationEntity($entity);
     $t = $e['transTable'];
     $exportedAt = isset($options['exportedAt']) ? (int)$options['exportedAt'] : null;
+    $acceptEnglishNames = !empty($options['acceptEnglishNames']);
     $lines = [];
     $withSlug = [];
     $withoutSlug = [];
@@ -351,8 +354,9 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
 
             $stored = $existingByParent[$id][$language] ?? null;
             // The export pre-fills name_<code> with the English name: alone (no slug, no description)
-            // on a language with no stored row it is an untouched pre-fill, not a translation
-            if ($stored === null && array_keys($clean) === ['name'] && trim((string)$parent['name']) === trim($clean['name'])) {
+            // on a language with no stored row it is an untouched pre-fill, not a translation,
+            // unless the user explicitly accepts names equal to English
+            if (!$acceptEnglishNames && $stored === null && array_keys($clean) === ['name'] && trim((string)$parent['name']) === trim($clean['name'])) {
                 $line($row, $language, 'skipped', "Row {$row['row']}, $language: name is the English name with no slug or description: not imported");
                 continue;
             }

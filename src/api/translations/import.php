@@ -17,6 +17,8 @@ if ($includeShared && !$AUTH->serverPermissionCheck("ASSETS:EDIT:ANY_ASSET_TYPE"
 
 $mode = (string)($_POST['mode'] ?? '');
 if (!in_array($mode, ['preview', 'apply'], true)) finish(false, ["code" => "PARAM-ERROR", "message" => "Unknown mode"]);
+// Off by default: a name left as the pre-filled English one is then skipped, not imported
+$acceptEnglishNames = (string)($_POST['acceptEnglishNames'] ?? '0') === '1';
 
 // The upload: never trust the client's file name or type, check the bytes
 $upload = $_FILES['sheet'] ?? null;
@@ -77,6 +79,7 @@ $scopedIds = array_values(array_filter(array_column($read['rows'], 'id'), fn($id
 $existing = $scopedIds ? translationRows($entityName, $scopedIds) : [];
 $plan = translationImportPlan($entityName, $read['rows'], $parentsById, $existing, $languages, 'translationTakenSlugs', [
     'exportedAt' => $read['exportedAt'],
+    'acceptEnglishNames' => $acceptEnglishNames,
 ]);
 
 $response = [
@@ -141,6 +144,7 @@ $done(true, null, $response);
  *     @OA\Parameter(name="entity", in="query", description="assetTypes, assetCategories or assetCategoriesGroups", required="true", @OA\Schema(type="string")),
  *     @OA\Parameter(name="mode", in="query", description="preview or apply", required="true", @OA\Schema(type="string")),
  *     @OA\Parameter(name="includeShared", in="query", description="1 to include shared rows; needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE", required="false", @OA\Schema(type="integer")),
+ *     @OA\Parameter(name="acceptEnglishNames", in="query", description="1 to import a name equal to the English one as a translation; by default such a name alone, on a language not yet translated, is skipped as an untouched pre-fill", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="sheet", in="query", description="The .xlsx file (multipart upload, at most 2 MB and 2,000 rows)", required="true", @OA\Schema(type="file")),
  * )
  */

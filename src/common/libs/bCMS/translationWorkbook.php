@@ -6,8 +6,11 @@
  */
 require_once __DIR__ . '/translationEntities.php';
 
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Style\Protection;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
@@ -80,17 +83,30 @@ function buildTranslationWorkbook(string $entity, array $parents, array $rowsByP
         }
     }
 
-    // Lock the read-only columns: protect the sheet (no password) and unlock the translation cells
+    // Lock the read-only columns: protect the sheet (no password) and unlock the translation cells.
+    // Resizing columns and rows stays allowed (false = not protected), so long texts can be read
     $lastColumn = count($headers);
     $lastRow = max($rowNumber, 2);
-    $sheet->getProtection()->setSheet(true);
+    $sheet->getProtection()->setSheet(true)->setFormatColumns(false)->setFormatRows(false);
     if ($lastColumn > $readOnlyColumns) {
-        $first = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($readOnlyColumns + 1);
-        $last = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($lastColumn);
-        $sheet->getStyle("{$first}2:{$last}{$lastRow}")->getProtection()->setLocked(Protection::PROTECTION_UNPROTECTED);
+        $first = Coordinate::stringFromColumnIndex($readOnlyColumns + 1);
+        $last = Coordinate::stringFromColumnIndex($lastColumn);
+        $editable = $sheet->getStyle("{$first}2:{$last}{$lastRow}");
+        $editable->getProtection()->setLocked(Protection::PROTECTION_UNPROTECTED);
+        // Text format: Excel would otherwise turn "007" or "1/2" into numbers or dates
+        $editable->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
     }
+    // Widths: descriptions wide and wrapped, names and slugs medium; data rows aligned to the top
+    foreach ($headers as $i => $header) {
+        $column = Coordinate::stringFromColumnIndex($i + 1);
+        $isDescription = $header === 'English description' || str_starts_with($header, 'description_');
+        $width = $header === 'id' ? 10 : ($isDescription ? 60 : (str_starts_with($header, 'slug_') ? 30 : 35));
+        $sheet->getColumnDimension($column)->setWidth($width);
+        if ($isDescription) $sheet->getStyle("{$column}2:{$column}{$lastRow}")->getAlignment()->setWrapText(true);
+    }
+    $sheet->getStyle('A2:' . Coordinate::stringFromColumnIndex($lastColumn) . $lastRow)->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
     $sheet->getStyle('A1')->getFont()->setBold(true);
-    $sheet->getStyle('A1:' . \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($lastColumn) . '1')->getFont()->setBold(true);
+    $sheet->getStyle('A1:' . Coordinate::stringFromColumnIndex($lastColumn) . '1')->getFont()->setBold(true);
     $sheet->freezePane('A2');
 
     $meta = $book->createSheet();

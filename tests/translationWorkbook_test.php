@@ -59,6 +59,27 @@ check('name_fr unlocked', \PhpOffice\PhpSpreadsheet\Style\Protection::PROTECTION
 check('slug_fr unlocked', \PhpOffice\PhpSpreadsheet\Style\Protection::PROTECTION_UNPROTECTED, $sheet->getStyle('E3')->getProtection()->getLocked());
 check('English name locked', true, $sheet->getStyle('B2')->getProtection()->getLocked() !== \PhpOffice\PhpSpreadsheet\Style\Protection::PROTECTION_UNPROTECTED);
 check('id locked', true, $sheet->getStyle('A3')->getProtection()->getLocked() !== \PhpOffice\PhpSpreadsheet\Style\Protection::PROTECTION_UNPROTECTED);
+// Usable in Excel and LibreOffice: widths, wrapped descriptions, text format on the editable cells
+foreach (['A' => 10.0, 'B' => 35.0, 'C' => 60.0, 'D' => 35.0, 'E' => 30.0, 'F' => 60.0, 'G' => 35.0, 'H' => 30.0, 'I' => 60.0] as $column => $width) {
+    check("width $column", $width, (float)$sheet->getColumnDimension($column)->getWidth());
+}
+foreach (['C2', 'C3', 'F2', 'I3'] as $cell) check("wrap $cell", true, $sheet->getStyle($cell)->getAlignment()->getWrapText());
+foreach (['B2', 'D2', 'E3'] as $cell) check("no wrap $cell", false, $sheet->getStyle($cell)->getAlignment()->getWrapText());
+foreach (['D2', 'E2', 'F3', 'I3'] as $cell) check("text format $cell", '@', $sheet->getStyle($cell)->getNumberFormat()->getFormatCode());
+check('read-only cells keep General', 'General', $sheet->getStyle('B2')->getNumberFormat()->getFormatCode());
+// Protection allows resizing columns and rows (false means "not protected" in the file)
+$file = tempnam(sys_get_temp_dir(), 'tw') . '.xlsx';
+IOFactory::createWriter(buildTranslationWorkbook('assetTypes', $parents, $rows, $languages), 'Xlsx')->save($file);
+$zip = new ZipArchive();
+$zip->open($file);
+$sheetXml = (string)$zip->getFromName('xl/worksheets/sheet1.xml');
+$zip->close();
+unlink($file);
+check('protection xml found', 1, preg_match('/<sheetProtection [^>]*>/', $sheetXml, $protectionTag));
+check('protection on in xml', true, str_contains($protectionTag[0], 'sheet="1"'));
+check('format columns allowed', true, str_contains($protectionTag[0], 'formatColumns="0"'));
+check('format rows allowed', true, str_contains($protectionTag[0], 'formatRows="0"'));
+
 $meta = $book->getSheetByName('meta');
 check('meta hidden', Worksheet::SHEETSTATE_HIDDEN, $meta->getSheetState());
 check('meta entity label', 'entity', $meta->getCell('A1')->getValue());
@@ -83,6 +104,9 @@ foreach (['assetCategories' => 'assetCategoriesTranslations', 'assetCategoriesGr
     check("$entity name_fr prefilled", 'Éclairage', $sheet->getCell('C3')->getValue());
     check("$entity name_de stored", 'Beleuchtung', $sheet->getCell('E3')->getValue());
     check("$entity slug_de stored", 'beleuchtung', $sheet->getCell('F3')->getValue());
+    check("$entity widths", [10.0, 35.0, 35.0, 30.0], array_map(fn($c) => (float)$sheet->getColumnDimension($c)->getWidth(), ['A', 'B', 'C', 'D']));
+    check("$entity text format", '@', $sheet->getStyle('F3')->getNumberFormat()->getFormatCode());
+    check("$entity no wrap", false, $sheet->getStyle('C2')->getAlignment()->getWrapText());
     check("$entity meta", $entity, roundTrip($entity, $parents, $rows, $languages)->getSheetByName('meta')->getCell('B1')->getValue());
 }
 echo "OK\n";

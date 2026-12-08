@@ -61,7 +61,7 @@
                                 <div class="form-group tr-tags-group d-none">
                                     <label>Asset tags</label>
                                     <textarea class="form-control tr-tags" rows="4"></textarea>
-                                    <small class="form-text text-muted">One or more asset tags, one per line or separated by commas or semicolons (any text is a valid tag, there are no ranges); scanning a barcode works too.</small>
+                                    <small class="form-text text-muted">One or more asset tags, one per line or separated by commas or semicolons (any text is a valid tag, there are no ranges); scanning a barcode works too. Tags are looked up in all your businesses.</small>
                                     <div class="tr-tags-info mt-2"></div>
                                 </div>
                                 {% endif %}
@@ -93,6 +93,7 @@
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-export-shared" id="tr-{{ entity }}-export-shared" value="1">
                                     <label class="form-check-label" for="tr-{{ entity }}-export-shared">Include shared asset types</label>
+                                    <small class="form-text text-muted"><i class="fas fa-globe"></i> Shared asset types, categories and groups are visible to all businesses: translations you change here affect all of them.</small>
                                 </div>
                                 {% endif %}
                                 <div class="tr-export-message"></div>
@@ -109,6 +110,7 @@
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-import-shared" id="tr-{{ entity }}-import-shared" value="1">
                                     <label class="form-check-label" for="tr-{{ entity }}-import-shared">Include shared asset types</label>
+                                    <small class="form-text text-muted"><i class="fas fa-globe"></i> Shared asset types, categories and groups are visible to all businesses: translations you change here affect all of them.</small>
                                 </div>
                                 {% endif %}
                                 <div class="form-group form-check">
@@ -214,8 +216,10 @@ $(function () {
                 var r = json.response;
                 var html = '<strong>' + Number(r.tags) + ' tags → ' + Number(r.types) + ' asset types</strong>';
                 if (r.unknown && r.unknown.length) html += '<br>Unknown tags: ' + r.unknown.join(', ');
+                if (r.otherBusiness && r.otherBusiness.length) html += '<br>In another of your businesses (switch business to translate them): ' + r.otherBusiness.join(', ');
                 if (r.shared > 0) html += '<br>' + sharedHint(r.shared);
-                $tagsInfo.html(alertHtml(r.unknown && r.unknown.length || r.shared > 0 ? 'warning' : 'info', html));
+                var problems = (r.unknown && r.unknown.length) || (r.otherBusiness && r.otherBusiness.length) || r.shared > 0;
+                $tagsInfo.html(alertHtml(problems ? 'warning' : 'info', html));
             }).catch(function (error) {
                 if (request === tagsRequest) $tagsInfo.html(alertHtml('danger', text(error.message)));
             });

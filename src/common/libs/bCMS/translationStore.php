@@ -180,33 +180,33 @@ function translationWarnings(string $entity, int $parentId, int $instanceId): ar
 }
 
 /**
- * Resolves asset tags to asset type ids, using the business's own non-deleted assets only.
- * Tags compare case-insensitively, and spaces around a stored tag are ignored.
+ * Finds the asset types of asset tags among the non-deleted assets of the given businesses (the
+ * ones the user belongs to, like the asset search). One tag can exist in several businesses, so
+ * each tag maps to a list of type ids. Tags compare case-insensitively, and spaces around a stored
+ * tag are ignored.
  *
  * Case-insensitive matching relies on the assets_tag column collation (utf8mb4_0900_ai_ci, which
  * also ignores accents). That collation is NO PAD: a trailing space counts, so the stored tag is
  * trimmed on both sides of the comparison. Tags the collation matches but whose PHP keys differ
- * are reported as unknown (fails safe).
+ * match nothing (fails safe). Which of the types the user may export is decided by the caller with
+ * translationClassifyTags().
  *
- * @return array{types: int[], unknown: string[]}
+ * @param int[] $instanceIds
+ * @return array<string, int[]> lower-case tag => asset type ids
  */
-function translationTagsToAssetTypes(array $tags, int $instanceId): array {
+function translationTagTypes(array $tags, array $instanceIds): array {
     global $DBLIB;
-    $typeByTag = [];
+    $instanceIds = array_values(array_unique(array_map('intval', $instanceIds)));
+    if (!$instanceIds || !$tags) return [];
+    $typesByTag = [];
     foreach (array_chunk(array_values(array_unique(array_map('strval', $tags))), 1000) as $chunk) {
-        $DBLIB->where('instances_id', $instanceId);
+        $DBLIB->where('instances_id', $instanceIds, 'IN');
         $DBLIB->where('assets_deleted', 0);
         $DBLIB->where('TRIM(assets_tag)', $chunk, 'IN');
         foreach ($DBLIB->get('assets', null, ['assets_tag', 'assetTypes_id']) ?: [] as $row) {
-            $typeByTag[mb_strtolower(trim((string)$row['assets_tag']), 'UTF-8')] = (int)$row['assetTypes_id'];
+            $key = mb_strtolower(trim((string)$row['assets_tag']), 'UTF-8');
+            $typesByTag[$key][(int)$row['assetTypes_id']] = (int)$row['assetTypes_id'];
         }
     }
-    $types = [];
-    $unknown = [];
-    foreach ($tags as $tag) {
-        $key = mb_strtolower((string)$tag, 'UTF-8');
-        if (isset($typeByTag[$key])) $types[$typeByTag[$key]] = $typeByTag[$key];
-        else $unknown[] = $tag;
-    }
-    return ['types' => array_values($types), 'unknown' => $unknown];
+    return array_map('array_values', $typesByTag);
 }

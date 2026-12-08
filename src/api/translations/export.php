@@ -79,20 +79,27 @@ switch ($mode) {
         if (count($parsed['tags']) > TRANSLATION_EXPORT_MAX_TAGS) {
             finish(false, ["code" => "PARAM-ERROR", "message" => "Too many tags (more than " . TRANSLATION_EXPORT_MAX_TAGS . ")"]);
         }
-        $resolved = translationTagsToAssetTypes($parsed['tags'], $instanceId);
-        // Tags can resolve to shared types, which includeShared=0 must not expose
+        // Tags are looked up in all the user's businesses (like the asset search); the export only
+        // includes types of the current business, plus shared types when the box is ticked
+        $typesByTag = translationTagTypes($parsed['tags'], array_merge($AUTH->data['instance_ids'], [$instanceId]));
+        $allowedIds = array_column($parents, 'id');
+        $visibleIds = array_column(translationParents($entityName, $instanceId, true), 'id');
+        $resolved = translationClassifyTags($parsed['tags'], $typesByTag, $allowedIds, $visibleIds);
         $allowed = array_flip($resolved['types']);
-        $hiddenShared = 0;
-        if (!$includeShared) {
-            // A count only: tells the page to suggest "Include shared asset types", names nothing
-            foreach (translationParents($entityName, $instanceId, true) as $candidate) {
-                if ($candidate['instances_id'] === null && isset($allowed[$candidate['id']])) $hiddenShared++;
-            }
-        }
         $parents = array_values(array_filter($parents, fn($p) => isset($allowed[$p['id']])));
-        $tagReport = ['tags' => count($parsed['tags']), 'types' => count($parents), 'unknown' => array_map($escape, $resolved['unknown']), 'shared' => $hiddenShared];
+        $tagReport = [
+            'tags' => count($parsed['tags']),
+            'types' => count($parents),
+            'unknown' => array_map($escape, $resolved['unknown']),
+            // Counts and names only for the user's own businesses: tells the page what to suggest
+            'shared' => count($resolved['hiddenShared']),
+            'otherBusiness' => array_map($escape, $resolved['otherBusiness']),
+        ];
         if (!$parents && !$dryRun) {
-            finish(false, ["code" => "NOT-FOUND", "message" => "No asset type found for these tags. Unknown: " . implode(", ", $tagReport['unknown']), "shared" => $hiddenShared]);
+            $why = "No asset type found for these tags.";
+            if ($tagReport['unknown']) $why .= " Unknown: " . implode(", ", $tagReport['unknown']) . ".";
+            if ($tagReport['otherBusiness']) $why .= " In another of your businesses (switch business to translate): " . implode(", ", $tagReport['otherBusiness']) . ".";
+            finish(false, ["code" => "NOT-FOUND", "message" => $why, "shared" => $tagReport['shared']]);
         }
         break;
     case 'category':

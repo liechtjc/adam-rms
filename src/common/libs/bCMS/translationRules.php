@@ -98,3 +98,30 @@ function proposeSlug(string $name, array $taken, int $max = 100): string {
     }
     return $candidate;
 }
+
+/**
+ * Turns the statuses of the required languages (code => 'missing'|'stale'|'incomplete'|'ok') into
+ * the short lines of the save notice, for example "Missing translation for FR, DE". One line per
+ * kind, in a fixed order, language codes in upper case and in the given order; 'ok' is skipped.
+ * The caller passes required languages only, so an optional language is never mentioned.
+ *
+ * @param array<string, string> $statusByLanguage
+ * @return string[]
+ */
+function translationWarningLines(array $statusByLanguage): array {
+    $labels = [
+        'missing' => 'Missing translation',
+        'stale' => 'Stale translation',
+        'incomplete' => 'Incomplete translation (description missing)',
+    ];
+    $lines = [];
+    foreach ($labels as $status => $label) {
+        $codes = [];
+        foreach ($statusByLanguage as $code => $languageStatus) {
+            if ($languageStatus === $status) $codes[] = strtoupper((string)$code);
+        }
+        if ($codes) $lines[] = $label . ' for ' . implode(', ', $codes);
+    }
+    return $lines;
+}
+

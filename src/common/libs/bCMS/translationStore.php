@@ -156,8 +156,9 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
 }
 
 /**
- * One message listing the required languages that are missing or out of date, for example
- * "Not translated: fr (missing), de (stale)"; empty array when nothing to report.
+ * The lines of the save notice for the required languages that are missing, stale or incomplete,
+ * for example ["Missing translation for FR, DE", "Stale translation for IT"] (see
+ * translationWarningLines); empty array when nothing to report. Optional languages are never listed.
  *
  * Scoped like translationParents($entity, $instanceId, true): a parent of another business, a
  * soft-deleted one or one under a deleted group gives an empty array (no status leaks out).
@@ -170,13 +171,12 @@ function translationWarnings(string $entity, int $parentId, int $instanceId): ar
     $hash = translationSource($entity, $parent);
     $rows = translationRows($entity, [$parentId])[$parentId] ?? [];
     $needsDescription = translationNeedsDescription(translationEntity($entity)['hasDescription'], $parent['description'] ?? null);
-    $problems = [];
+    $statuses = [];
     foreach (parseTranslationLanguages(getenv('TRANSLATION_LANGUAGES') ?: null) as $language) {
         if (!$language['required']) continue;
-        $status = translationStatus($rows[$language['code']] ?? null, $hash, $needsDescription);
-        if ($status !== 'ok') $problems[] = "{$language['code']} ($status)";
+        $statuses[$language['code']] = translationStatus($rows[$language['code']] ?? null, $hash, $needsDescription);
     }
-    return $problems ? ['Not translated: ' . implode(', ', $problems)] : [];
+    return translationWarningLines($statuses);
 }
 
 /**

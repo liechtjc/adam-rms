@@ -308,22 +308,26 @@
                 timer: 3000
             });
 
-            function showTranslationWarning(warnings, descriptionWarnings) {
-                var parts = ['Saved.'];
+            function showTranslationWarning(warnings, descriptionWarnings, onClosed) {
+                //Short lines; the notice stays until it is closed, so there is time to read it
+                var lines = $('<div></div>');
+                lines.append($('<strong></strong>').text('Saved!'));
+                (warnings || []).forEach(function (line) { lines.append($('<div></div>').text('Info: ' + line)); });
                 if (descriptionWarnings && descriptionWarnings.length) {
-                    //The format is only reported (never blocks the save); the first three problems are enough to act on
-                    var shown = descriptionWarnings.slice(0, 3);
-                    parts.push('Description format: ' + shown.join('; ') + (descriptionWarnings.length > shown.length ? ' (and ' + (descriptionWarnings.length - shown.length) + ' more)' : '') + '.');
+                    //Never blocks the save; the full list is in the tooltip
+                    var count = descriptionWarnings.length;
+                    lines.append($('<div></div>').attr('title', descriptionWarnings.join('\n')).text('Info: Description format: ' + count + (count === 1 ? ' problem' : ' problems') + ' (hover for details)'));
                 }
-                if (warnings && warnings.length) parts.push(warnings.join(' ') + ' Use Instances > Translations to update them.');
                 Swal.fire({
                     toast: true,
                     position: 'top-end',
                     showConfirmButton: false,
-                    timer: 6000,
+                    showCloseButton: true,
                     type: 'warning',
-                    html: $('<span></span>').text(parts.join(' '))
-                });
+                    html: lines,
+                    //Below the navbar, so it does not cover it
+                    onBeforeOpen: function (popup) { if (popup.parentNode) popup.parentNode.style.marginTop = '60px'; }
+                }).then(function () { if (onClosed) onClosed(); });
             }
 
             $('#saveButton').on('click', function() {

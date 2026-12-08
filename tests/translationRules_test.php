@@ -62,4 +62,11 @@ $long = proposeSlug(str_repeat('abcd ', 60), []);
 check('long name capped', true, strlen($long) <= 100 && substr($long, -1) !== '-');
 $longTaken = proposeSlug(str_repeat('abcd ', 60), [$long]);
 check('long name with suffix still capped', true, strlen($longTaken) <= 100 && substr($longTaken, -2) === '-2');
+// Save-warning lines: one line per problem kind, upper-case codes, nothing when all is ok
+check('warning lines none', [], translationWarningLines([]));
+check('warning lines missing', ['Missing translation for FR, DE'], translationWarningLines(['fr' => 'missing', 'de' => 'missing']));
+check('warning lines grouped in fixed order', ['Missing translation for DE', 'Stale translation for FR, IT', 'Incomplete translation (description missing) for ES'],
+    translationWarningLines(['fr' => 'stale', 'de' => 'missing', 'it' => 'stale', 'es' => 'incomplete']));
+check('warning lines skip ok', ['Stale translation for IT'], translationWarningLines(['fr' => 'ok', 'it' => 'stale']));
+check('warning lines keep language order', ['Missing translation for DE, FR'], translationWarningLines(['de' => 'missing', 'fr' => 'missing']));
 echo "OK\n";

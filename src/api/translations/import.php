@@ -19,6 +19,8 @@ $mode = (string)($_POST['mode'] ?? '');
 if (!in_array($mode, ['preview', 'apply'], true)) finish(false, ["code" => "PARAM-ERROR", "message" => "Unknown mode"]);
 // Off by default: a name left as the pre-filled English one is then skipped, not imported
 $acceptEnglishNames = (string)($_POST['acceptEnglishNames'] ?? '0') === '1';
+// Off by default, destructive: the sheet's English cells overwrite the English text in AdamRMS
+$updateEnglish = (string)($_POST['updateEnglish'] ?? '0') === '1';
 
 // The upload: never trust the client's file name or type, check the bytes
 $upload = $_FILES['sheet'] ?? null;
@@ -40,7 +42,7 @@ if ($signature !== "PK\x03\x04") finish(false, ["code" => "FILE-ERROR", "message
 $escape = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $languages = array_column(parseTranslationLanguages(getenv('TRANSLATION_LANGUAGES') ?: null), 'code');
 
-$read = translationReadWorkbook($upload['tmp_name'], $entityName, $languages, TRANSLATION_IMPORT_MAX_ROWS);
+$read = translationReadWorkbook($upload['tmp_name'], $entityName, $languages, TRANSLATION_IMPORT_MAX_ROWS, $updateEnglish);
 if ($read['errors']) {
     $errors = array_map($escape, $read['errors']);
     finish(false, ["code" => "FILE-ERROR", "message" => implode("\n", $errors), "errors" => $errors]);
@@ -80,6 +82,11 @@ $existing = $scopedIds ? translationRows($entityName, $scopedIds) : [];
 $plan = translationImportPlan($entityName, $read['rows'], $parentsById, $existing, $languages, 'translationTakenSlugs', [
     'exportedAt' => $read['exportedAt'],
     'acceptEnglishNames' => $acceptEnglishNames,
+    'updateEnglish' => $updateEnglish,
+    // As when editing in the app: shared parents need the server permission (they are only in
+    // scope with includeShared, which needs it too), other businesses' parents are never changed
+    'canEditShared' => (bool)$AUTH->serverPermissionCheck("ASSETS:EDIT:ANY_ASSET_TYPE"),
+    'instanceId' => $instanceId,
 ]);
 
 $response = [
@@ -101,10 +108,18 @@ if ($plan['summary']['errors'] > 0) {
         "message" => "Nothing was imported: fix the " . $plan['summary']['errors'] . " error(s) listed and import the file again",
     ] + $response);
 }
-if (!$plan['writes']) $done(true, null, $response); // Nothing to change: no transaction, no audit entry
+if (!$plan['writes'] && !$plan['englishWrites']) $done(true, null, $response); // Nothing to change: no transaction, no audit entry
 
 try {
     $DBLIB->startTransaction();
+    // English first, so a translation inserted without a name takes the new English name. Each
+    // change is audited (old and new text) inside the transaction: no English change without a trace
+    foreach ($plan['englishWrites'] as $englishWrite) {
+        translationUpdateEnglish($entityName, $englishWrite['parentId'], array_map(fn($change) => $change['new'], $englishWrite['changes']), $instanceId);
+        $auditData = json_encode(['id' => $englishWrite['parentId'], 'changes' => $englishWrite['changes']]);
+        if ($auditData === false) throw new RuntimeException('English change could not be recorded: ' . json_last_error_msg());
+        $bCMS->auditLog("TRANSLATIONS-IMPORT-ENGLISH", $entity['parentTable'], $auditData, $AUTH->data['users_userid'], null, null, $englishWrite['parentId']);
+    }
     foreach ($plan['writes'] as $write) {
         translationUpsert($entityName, $write['parentId'], $write['language'], $write['clean'], $write['sourceHash']);
     }
@@ -131,7 +146,7 @@ $done(true, null, $response);
 /** @OA\Post(
  *     path="/translations/import.php",
  *     summary="Import Translations",
- *     description="Imports catalogue translations from an .xlsx workbook made by the export. mode=preview checks the file and lists what would change without writing anything; mode=apply checks it again and, only when there is no error at all, writes every change in one transaction. Empty cells never remove a stored translation. A translation changed after the file was exported is reported as an error instead of being overwritten (files without an export time are not checked).",
+ *     description="Imports catalogue translations from an .xlsx workbook made by the export. mode=preview checks the file and lists what would change without writing anything; mode=apply checks it again and, only when there is no error at all, writes every change in one transaction. Empty cells never remove a stored translation. A translation changed after the file was exported is reported as an error instead of being overwritten (files without an export time are not checked). With updateEnglish=1 the English name (and asset type description) cells that differ from AdamRMS overwrite the English text too, in the same transaction, each change audited as TRANSLATIONS-IMPORT-ENGLISH.",
  *     operationId="importTranslations",
  *     tags={"translations"},
  *     @OA\Response(
@@ -146,6 +161,7 @@ $done(true, null, $response);
  *     @OA\Parameter(name="mode", in="query", description="preview or apply", required="true", @OA\Schema(type="string")),
  *     @OA\Parameter(name="includeShared", in="query", description="1 to include shared rows; needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="acceptEnglishNames", in="query", description="1 to import a name equal to the English one as a translation; by default such a name alone, on a language not yet translated, is skipped as an untouched pre-fill", required="false", @OA\Schema(type="integer")),
+ *     @OA\Parameter(name="updateEnglish", in="query", description="1 to also overwrite the English name and description with the sheet's English cells where they differ (trimmed, CRLF as LF). Destructive: shared entries change for all businesses (needs ASSETS:EDIT:ANY_ASSET_TYPE). An empty name and a description over 2,000 characters are errors; an empty description cell keeps the stored one. The summary then also counts englishChanges and warnings. Not checked against changes made since the export: compare the old texts in the preview", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="sheet", in="query", description="The .xlsx file (multipart upload, at most 2 MB and 2,000 rows)", required="true", @OA\Schema(type="file")),
  * )
  */

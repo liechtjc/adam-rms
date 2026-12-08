@@ -25,6 +25,8 @@ const TRANSLATION_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 const TRANSLATION_IMPORT_MAX_UNPACKED = 20 * 1024 * 1024;
 const TRANSLATION_IMPORT_MAX_COLUMNS = 60;
 const TRANSLATION_IMPORT_MAX_ERRORS = 50;
+/** Characters of each text shown in a preview line about an English change. */
+const TRANSLATION_IMPORT_PREVIEW_CHARS = 100;
 
 /**
  * Read filter: what is not accepted here never reaches memory, whatever the sheet claims about
@@ -132,10 +134,13 @@ function translationImportCapErrors(array $errors): array {
  * cell, any text that is not valid UTF-8, a missing, non-numeric, non-positive or repeated id.
  * A language whose columns are all absent is not read. Fully empty rows are ignored. Messages
  * contain raw cell text (always valid UTF-8): escape them before inserting into HTML.
+ * With $readEnglish, each row also holds 'english' => ['name' => string, 'description' =>
+ * string] (description '' for categories and groups): the raw English cells, not checked here
+ * (translationImportPlan() checks the ones that would change).
  *
  * @param string[] $languages Configured language codes
  */
-function translationReadWorkbook(string $path, string $entity, array $languages, int $maxRows = TRANSLATION_IMPORT_MAX_ROWS): array {
+function translationReadWorkbook(string $path, string $entity, array $languages, int $maxRows = TRANSLATION_IMPORT_MAX_ROWS, bool $readEnglish = false): array {
     $fail = fn(array $errors) => ['rows' => [], 'errors' => translationImportCapErrors($errors), 'exportedAt' => null];
     $hasDescription = translationEntity($entity)['hasDescription'];
     $languages = array_values(array_map('strval', $languages));
@@ -275,7 +280,14 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
             foreach ($group as $field => $c) $cells[$field] = translationImportCellText($sheet, $c, $r);
             $langs[$code] = $cells;
         }
-        $rows[] = ['row' => $r, 'id' => $id, 'langs' => $langs];
+        $sheetRow = ['row' => $r, 'id' => $id, 'langs' => $langs];
+        if ($readEnglish) {
+            $sheetRow['english'] = [
+                'name' => translationImportCellText($sheet, $columns['English name'], $r),
+                'description' => $hasDescription ? translationImportCellText($sheet, $columns['English description'], $r) : '',
+            ];
+        }
+        $rows[] = $sheetRow;
     }
     if ($errors) return $fail($errors);
     return ['rows' => $rows, 'errors' => [], 'exportedAt' => $exportedAt];
@@ -289,11 +301,79 @@ function translationImportParseTime(string $text): ?int {
     return $time->getTimestamp();
 }
 
+/** A text for a preview line: runs of whitespace (newlines too) become one space, cut after $max characters. */
+function translationImportShorten(string $text, int $max = TRANSLATION_IMPORT_PREVIEW_CHARS): string {
+    $flat = preg_replace('/\s+/u', ' ', trim($text)) ?? trim($text);
+    return mb_strlen($flat) > $max ? mb_substr($flat, 0, $max) . '...' : $flat;
+}
+
+/** English text as compared and stored by the import: trimmed, CRLF as LF (like the source hash). */
+function translationImportEnglishText(string $text): string {
+    return trim(str_replace("\r\n", "\n", $text));
+}
+
+/**
+ * The English changes one sheet row asks for (import option updateEnglish). Returns ['changes' =>
+ * [<field> => ['old' => stored text, 'new' => sheet text], ...], 'errors' => string[], 'warnings'
+ * => string[]]. Name and (asset types) description compare as translationImportEnglishText().
+ * An empty name is an error; an empty description keeps the stored one (a warning). Only text
+ * that would change is checked: a name longer than the entity's column, a description over
+ * ASSET_DESCRIPTION_MAX (error) or not in the ## format (warnings), characters that cannot be
+ * stored (error). A change to a shared parent needs $canEditShared; a parent owned by another
+ * business than $instanceId (when given) is never changed. With an error, no change is returned.
+ */
+function translationImportEnglishPlan(string $entity, array $sheetRow, array $parent, bool $canEditShared, ?int $instanceId): array {
+    $e = translationEntity($entity);
+    $n = (int)$sheetRow['row'];
+    $labels = ['name' => 'English name'];
+    if ($e['hasDescription']) $labels['description'] = 'English description';
+    $candidates = [];
+    $warnings = [];
+    foreach ($labels as $field => $label) {
+        $new = translationImportEnglishText((string)($sheetRow['english'][$field] ?? ''));
+        $old = (string)($parent[$field] ?? '');
+        if ($new === translationImportEnglishText($old)) continue;
+        if ($new === '' && $field === 'description') {
+            $warnings[] = "Row $n: English description is empty in the sheet: the stored description is kept";
+            continue;
+        }
+        $candidates[$field] = ['old' => $old, 'new' => $new];
+    }
+    $none = ['changes' => [], 'errors' => [], 'warnings' => $warnings];
+    if (!$candidates) return $none;
+
+    $owner = $parent['instances_id'] ?? null;
+    if ($owner !== null && $instanceId !== null && (int)$owner !== $instanceId) {
+        return ['errors' => ["Row $n: id {$parent['id']} is not available to you"]] + $none;
+    }
+    if ($owner === null && !$canEditShared) {
+        return ['errors' => ["Row $n: id {$parent['id']} is shared by all businesses: its English text can only be changed with the permission to edit any asset type"]] + $none;
+    }
+    $errors = [];
+    foreach ($candidates as $field => $change) {
+        $label = $labels[$field];
+        if ($field === 'name') {
+            if ($change['new'] === '') { $errors[] = "Row $n: $label is empty: a name cannot be removed"; continue; }
+            if (mb_strlen($change['new']) > $e['nameMax']) { $errors[] = "Row $n: $label is too long (maximum {$e['nameMax']} characters)"; continue; }
+        } else {
+            $check = assetDescriptionSaveCheck($change['new']);
+            if ($check['error'] !== null) { $errors[] = "Row $n: $label: {$check['error']}"; continue; }
+            foreach ($check['warnings'] as $warning) $warnings[] = "Row $n: $label: $warning";
+        }
+        $problem = translationImportBadText($change['new']);
+        if ($problem !== null) $errors[] = "Row $n: $label $problem";
+    }
+    if ($errors) return ['changes' => [], 'errors' => $errors, 'warnings' => $warnings];
+    return ['changes' => $candidates, 'errors' => [], 'warnings' => $warnings];
+}
+
 /**
  * Plans an import without writing anything. Returns ['summary' => [new, updated, unchanged,
  * skipped, slugChanges, errors], 'lines' => [['row', 'id', 'language', 'type', 'message'], ...],
  * 'writes' => [['parentId', 'language', 'clean', 'sourceHash'], ...], 'slugChanges' => [['id',
- * 'language', 'old', 'new'], ...]] (one per slugChange line, for the audit log). Line types:
+ * 'language', 'old', 'new'], ...]] (one per slugChange line, for the audit log), 'englishWrites'
+ * => [['parentId', 'changes' => [<field> => ['old', 'new']]], ...] (empty unless the option
+ * updateEnglish is on). Line types:
  * new, updated, unchanged, skipped (all cells empty), slugChange (an extra line next to
  * "updated"), error; the summary counts the lines. Only "new" and "updated" produce a write, holding only the
  * non-empty fields, so an empty cell never wipes a stored value. A name equal to the English
@@ -307,6 +387,14 @@ function translationImportParseTime(string $text): ?int {
  * updated although its stored row changed after that time (stored "<t>_updatedUnix" later) is an
  * error instead, so an older file never overwrites newer work. Identical values stay
  * "unchanged". Without an export time (older files) nothing is checked.
+ * English text: with $options['updateEnglish'], rows read with their English cells are compared
+ * with the parent (translationImportEnglishPlan()): each change is an "englishChange" line and
+ * an englishWrites entry, format problems are "warning" lines, and the summary also counts
+ * englishChanges and warnings. A parent whose English changes has its translations written
+ * against the new English: a new or changed translation gets the new hash; a kept one (unchanged,
+ * or only its slug changed) gets it only when it was up to date, and a stale one stays stale;
+ * languages not in the sheet keep their hash and so become stale. The pre-fill skip then also
+ * recognises the new English name. Off (the default), the English cells are ignored.
  *
  * @param array $sheetRows translationReadWorkbook()['rows']
  * @param array $parentsById Normalised translationParents() rows keyed by id (the user's scope)
@@ -314,13 +402,19 @@ function translationImportParseTime(string $text): ?int {
  * @param string[] $languages Configured language codes
  * @param callable $takenSlugs function(string $entity, string $language, int $parentId): string[]
  * @param array $options exportedAt: ?int, Unix time of the file's export (translationReadWorkbook());
- *        acceptEnglishNames: bool, write names equal to English instead of skipping them (default off)
+ *        acceptEnglishNames: bool, write names equal to English instead of skipping them (default off);
+ *        updateEnglish: bool, plan English changes (default off); canEditShared: bool, the user may
+ *        change shared parents (default off); instanceId: ?int, the user's business
  */
 function translationImportPlan(string $entity, array $sheetRows, array $parentsById, array $existingByParent, array $languages, callable $takenSlugs, array $options = []): array {
     $e = translationEntity($entity);
     $t = $e['transTable'];
     $exportedAt = isset($options['exportedAt']) ? (int)$options['exportedAt'] : null;
     $acceptEnglishNames = !empty($options['acceptEnglishNames']);
+    $updateEnglish = !empty($options['updateEnglish']);
+    $canEditShared = !empty($options['canEditShared']);
+    $instanceId = isset($options['instanceId']) ? (int)$options['instanceId'] : null;
+    $englishWrites = [];
     $lines = [];
     $withSlug = [];
     $withoutSlug = [];
@@ -336,6 +430,25 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
         if ($parent === null) {
             $line($row, null, 'error', "Row {$row['row']}: id $id is not available to you");
             continue;
+        }
+        // English changes first: the row's translations are then planned against the new English
+        $oldHash = $newHash = $newName = null;
+        if ($updateEnglish && isset($row['english'])) {
+            $english = translationImportEnglishPlan($entity, $row, $parent, $canEditShared, $instanceId);
+            foreach ($english['errors'] as $message) $line($row, null, 'error', $message);
+            foreach ($english['changes'] as $field => $change) {
+                $label = $field === 'name' ? 'English name' : 'English description';
+                $line($row, null, 'englishChange', "$label: \"" . translationImportShorten($change['old']) . '" -> "' . translationImportShorten($change['new']) . '"');
+            }
+            foreach ($english['warnings'] as $message) $line($row, null, 'warning', $message);
+            if ($english['changes']) {
+                $englishWrites[] = ['parentId' => $id, 'changes' => $english['changes']];
+                $newParent = $parent;
+                foreach ($english['changes'] as $field => $change) $newParent[$field] = $change['new'];
+                $oldHash = translationSource($entity, $parent);
+                $newHash = translationSource($entity, $newParent);
+                $newName = $newParent['name'];
+            }
         }
         foreach ($row['langs'] as $language => $cells) {
             $language = (string)$language;
@@ -358,7 +471,8 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
             // The export pre-fills name_<code> with the English name: alone (no slug, no description)
             // on a language with no stored row it is an untouched pre-fill, not a translation,
             // unless the user explicitly accepts names equal to English
-            if (!$acceptEnglishNames && $stored === null && array_keys($clean) === ['name'] && trim((string)$parent['name']) === trim($clean['name'])) {
+            $englishNames = $newName === null ? [trim((string)$parent['name'])] : [trim((string)$parent['name']), trim($newName)];
+            if (!$acceptEnglishNames && $stored === null && array_keys($clean) === ['name'] && in_array(trim($clean['name']), $englishNames, true)) {
                 $line($row, $language, 'skipped', "Row {$row['row']}, $language: name is the English name with no slug or description: not imported");
                 continue;
             }
@@ -384,8 +498,15 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
                 $line($row, $language, 'error', "Row {$row['row']}, $language: changed since this file was exported (export the sheet again)");
                 continue;
             }
-            $line($row, $language, $type, $type === 'updated' ? 'Changed: ' . implode(', ', $changed) : '');
-            if ($type === 'unchanged') continue;
+            $storedHash = $stored === null ? '' : (string)($stored["{$t}_sourceHash"] ?? '');
+            // English changing: a kept translation that was up to date follows the new English
+            $follows = $newHash !== null && $storedHash === $oldHash;
+            $message = $type === 'updated' ? 'Changed: ' . implode(', ', $changed) : ($type === 'unchanged' && $follows ? 'Kept as the translation of the new English' : '');
+            $line($row, $language, $type, $message);
+            if ($type === 'unchanged') {
+                if ($follows) $withoutSlug[] = ['parentId' => $id, 'language' => $language, 'clean' => [], 'sourceHash' => $newHash];
+                continue;
+            }
             if ($slugChanged && $storedSlug !== '') {
                 $line($row, $language, 'slugChange', "Slug changes from \"$storedSlug\" to \"{$clean['slug']}\"");
                 $slugChanges[] = ['id' => $id, 'language' => $language, 'old' => $storedSlug, 'new' => $clean['slug']];
@@ -394,9 +515,11 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
 
             // A slug-only edit says nothing about the English text: a stale translation stays stale
             $sourceHash = translationSource($entity, $parent);
-            if ($stored !== null && $changed === ['slug'] && (string)($stored["{$t}_sourceHash"] ?? '') !== '') {
-                $sourceHash = (string)$stored["{$t}_sourceHash"];
+            if ($stored !== null && $changed === ['slug'] && $storedHash !== '') {
+                $sourceHash = $storedHash;
             }
+            // With the English changing, a new or changed translation is one of the new English
+            if ($newHash !== null && ($changed !== ['slug'] || $follows)) $sourceHash = $newHash;
             $write = ['parentId' => $id, 'language' => $language, 'clean' => $clean, 'sourceHash' => $sourceHash];
             if (isset($clean['slug'])) $withSlug[] = $write;
             else $withoutSlug[] = $write;
@@ -405,6 +528,10 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
 
     $summary = ['new' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0, 'slugChanges' => 0, 'errors' => 0];
     $keys = ['new' => 'new', 'updated' => 'updated', 'unchanged' => 'unchanged', 'skipped' => 'skipped', 'slugChange' => 'slugChanges', 'error' => 'errors'];
+    if ($updateEnglish) {
+        $summary += ['englishChanges' => 0, 'warnings' => 0];
+        $keys += ['englishChange' => 'englishChanges', 'warning' => 'warnings'];
+    }
     foreach ($lines as $l) $summary[$keys[$l['type']]]++;
-    return ['summary' => $summary, 'lines' => $lines, 'writes' => array_merge($withSlug, $withoutSlug), 'slugChanges' => $slugChanges];
+    return ['summary' => $summary, 'lines' => $lines, 'writes' => array_merge($withSlug, $withoutSlug), 'slugChanges' => $slugChanges, 'englishWrites' => $englishWrites];
 }

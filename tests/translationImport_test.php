@@ -556,5 +556,206 @@ $p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Object
 check('no export time no check', [[3, 'fr', 'updated']], $types($p));
 $p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif 5']])], $parentsById, $changedLater, $codes, $taken);
 check('no options no check', [[3, 'fr', 'updated']], $types($p));
+check('no English writes by default', [], $p['englishWrites']);
+
+// ---------- English text (option updateEnglish) ----------
+
+// The reader returns the English cells only when asked
+$r = translationReadWorkbook(save($typeBook()), 'assetTypes', $codes, TRANSLATION_IMPORT_MAX_ROWS, true);
+check('english read no errors', [], $r['errors']);
+check('english read row 7', ['name' => 'Lens', 'description' => 'Desc'], $r['rows'][0]['english']);
+check('english read row 9', ['name' => 'Cable', 'description' => ''], $r['rows'][1]['english']);
+check('english read keeps the languages', $typeRows[9]['fr']["{$t}_name"], $r['rows'][1]['langs']['fr']['name']);
+$r = translationReadWorkbook(save($typeBook()), 'assetTypes', $codes);
+check('english not read by default', false, isset($r['rows'][0]['english']));
+$r = translationReadWorkbook(save($catBook), 'assetCategories', $codes, TRANSLATION_IMPORT_MAX_ROWS, true);
+check('english read category', ['name' => 'Light', 'description' => ''], $r['rows'][0]['english']);
+// The reader does not judge English text (the planner checks only what would change)
+$book = $typeBook();
+$book->getSheetByName('Translations')->setCellValueExplicit('B2', "Lens \u{1F4F7}", DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes, TRANSLATION_IMPORT_MAX_ROWS, true);
+check('english emoji read', [], $r['errors']);
+check('english emoji text', "Lens \u{1F4F7}", $r['rows'][0]['english']['name']);
+$book = $typeBook();
+$book->getSheetByName('Translations')->setCellValueExplicit('C2', "## Description\r\nTwo\r\nlines", DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes, TRANSLATION_IMPORT_MAX_ROWS, true);
+check('english description lines', "## Description\nTwo\nlines", $r['rows'][0]['english']['description']);
+
+// Shortened text for the preview: whitespace collapsed, cut with "..."
+check('shorten short', 'Lens 50 mm', translationImportShorten("Lens\n 50   mm"));
+check('shorten long', str_repeat('é', 100) . '...', translationImportShorten(str_repeat('é', 150)));
+check('shorten custom', 'abc...', translationImportShorten('abcdef', 3));
+
+$erow = fn(int $n, int $id, array $english, array $langs = []) => $row($n, $id, $langs) + ['english' => $english + ['name' => '', 'description' => '']];
+$eplan = fn(array $rows, array $options = [], ?array $stored = null, ?array $parents = null, string $entity = 'assetTypes') =>
+    translationImportPlan($entity, $rows, $parents ?? $parentsById, $stored ?? $existing, $codes, $taken, $options + ['updateEnglish' => true, 'canEditShared' => true, 'instanceId' => 1]);
+$esummary = fn(int $new, int $updated, int $unchanged, int $skipped, int $slugChanges, int $errors, int $englishChanges, int $warnings) =>
+    $summary($new, $updated, $unchanged, $skipped, $slugChanges, $errors) + ['englishChanges' => $englishChanges, 'warnings' => $warnings];
+$hashOf = fn(string $name, string $description) => translationSource('assetTypes', ['name' => $name, 'description' => $description]);
+
+// Option off: English cells change nothing, the plan is the same as without them
+$withEnglish = [$erow(2, 7, ['name' => 'Lens 50 mm', 'description' => 'Other'], ['fr' => ['name' => 'Objectif']]), $erow(3, 9, ['name' => ''], ['fr' => ['name' => 'Objectif 2']])];
+$plain = [$row(2, 7, ['fr' => ['name' => 'Objectif']]), $row(3, 9, ['fr' => ['name' => 'Objectif 2']])];
+foreach ([[], ['updateEnglish' => false]] as $i => $options) {
+    $off = translationImportPlan('assetTypes', $withEnglish, $parentsById, $existing, $codes, $taken, $options);
+    $base = translationImportPlan('assetTypes', $plain, $parentsById, $existing, $codes, $taken);
+    check("off $i lines", $base['lines'], $off['lines']);
+    check("off $i summary", $base['summary'], $off['summary']);
+    check("off $i writes", $base['writes'], $off['writes']);
+    check("off $i no English writes", [], $off['englishWrites']);
+}
+// Option on, but rows read without English cells: nothing English happens
+$p = $eplan([$row(2, 7, ['fr' => ['name' => 'Objectif']])]);
+check('on without english cells', [[2, 'fr', 'new']], $types($p));
+check('on without english cells writes', [], $p['englishWrites']);
+check('on summary has the English counts', $esummary(1, 0, 0, 0, 0, 0, 0, 0), $p['summary']);
+
+// Same English after trimming and CRLF normalisation: no change
+$p = $eplan([$erow(2, 7, ['name' => "  Lens ", 'description' => "Desc\r\n"])]);
+check('same english no lines', [], $p['lines']);
+check('same english no writes', [], $p['englishWrites']);
+
+// Name change: one line "old -> new", one English write, no translation write
+$p = $eplan([$erow(2, 7, ['name' => ' Lens 50 mm ', 'description' => 'Desc'])]);
+check('name change line', [['row' => 2, 'id' => 7, 'language' => null, 'type' => 'englishChange', 'message' => 'English name: "Lens" -> "Lens 50 mm"']], $p['lines']);
+check('name change write', [['parentId' => 7, 'changes' => ['name' => ['old' => 'Lens', 'new' => 'Lens 50 mm']]]], $p['englishWrites']);
+check('name change no translation writes', [], $p['writes']);
+check('name change summary', $esummary(0, 0, 0, 0, 0, 0, 1, 0), $p['summary']);
+// A change of case only is a change
+$p = $eplan([$erow(2, 7, ['name' => 'LENS', 'description' => 'Desc'])]);
+check('case change', [['parentId' => 7, 'changes' => ['name' => ['old' => 'Lens', 'new' => 'LENS']]]], $p['englishWrites']);
+
+// Description change in the ## format: no warning; the stored text is the trimmed, LF version
+$p = $eplan([$erow(2, 7, ['name' => 'Lens', 'description' => "## Description\r\nA new text.\n"])]);
+check('description change write', [['parentId' => 7, 'changes' => ['description' => ['old' => 'Desc', 'new' => "## Description\nA new text."]]]], $p['englishWrites']);
+check('description change line', 'English description: "Desc" -> "## Description A new text."', $p['lines'][0]['message']);
+check('description change summary', $esummary(0, 0, 0, 0, 0, 0, 1, 0), $p['summary']);
+// Name and description: two lines, one write
+$p = $eplan([$erow(2, 7, ['name' => 'Lens 2', 'description' => '## Description' . "\n" . 'X'])]);
+check('both lines', [[2, null, 'englishChange'], [2, null, 'englishChange']], $types($p));
+check('both write', ['name', 'description'], array_keys($p['englishWrites'][0]['changes']));
+// Long texts are shortened in the line, never in the write
+$long = "## Description\n" . str_repeat('word ', 300);
+$p = $eplan([$erow(2, 7, ['name' => 'Lens', 'description' => $long])]);
+check('long description line shortened', 'English description: "Desc" -> "' . translationImportShorten(trim($long)) . '"', $p['lines'][0]['message']);
+check('long description written whole', trim($long), $p['englishWrites'][0]['changes']['description']['new']);
+// Format problems are warnings: the change is still planned
+$p = $eplan([$erow(2, 7, ['name' => 'Lens', 'description' => "Included:\n- Cable"])]);
+check('legacy description planned', "Included:\n- Cable", $p['englishWrites'][0]['changes']['description']['new']);
+check('legacy description warning lines', true, count(array_filter($p['lines'], fn($l) => $l['type'] === 'warning')) >= 1);
+check('legacy description warning text', true, str_starts_with(array_values(array_filter($p['lines'], fn($l) => $l['type'] === 'warning'))[0]['message'], 'Row 2: English description: '));
+check('legacy description no errors', 0, $p['summary']['errors']);
+check('summary counts warnings', count(array_filter($p['lines'], fn($l) => $l['type'] === 'warning')), $p['summary']['warnings']);
+
+// Too long a description: an error, nothing planned
+$p = $eplan([$erow(2, 7, ['name' => 'Lens 2', 'description' => str_repeat('a', ASSET_DESCRIPTION_MAX + 1)])]);
+check('description too long', [['row' => 2, 'id' => 7, 'language' => null, 'type' => 'error', 'message' => 'Row 2: English description: The description is too long (maximum 2000 characters)']], $p['lines']);
+check('description too long no writes', [], $p['englishWrites']);
+$p = $eplan([$erow(2, 7, ['name' => 'Lens', 'description' => str_repeat('a', ASSET_DESCRIPTION_MAX - 2) . "\r\nb"])]);
+check('description at the limit after CRLF', 1, count($p['englishWrites']));
+
+// An empty English name is refused; an empty description keeps the stored one (warning)
+$p = $eplan([$erow(2, 7, ['name' => '  ', 'description' => 'Desc'])]);
+check('empty name', [['row' => 2, 'id' => 7, 'language' => null, 'type' => 'error', 'message' => 'Row 2: English name is empty: a name cannot be removed']], $p['lines']);
+check('empty name no writes', [], $p['englishWrites']);
+$p = $eplan([$erow(2, 7, ['name' => 'Lens', 'description' => ''])]);
+check('empty description', [['row' => 2, 'id' => 7, 'language' => null, 'type' => 'warning', 'message' => 'Row 2: English description is empty in the sheet: the stored description is kept']], $p['lines']);
+check('empty description no writes', [], $p['englishWrites']);
+check('empty description summary', $esummary(0, 0, 0, 0, 0, 0, 0, 1), $p['summary']);
+// ... while an empty description over an empty stored one is no change at all
+$p = $eplan([$erow(3, 9, ['name' => 'Cable', 'description' => ''])]);
+check('empty over empty', [], $p['lines']);
+
+// Name length follows the column: 500 for asset types, 200 for categories and groups
+$p = $eplan([$erow(2, 7, ['name' => str_repeat('n', 500), 'description' => 'Desc'])]);
+check('type name 500 ok', 1, count($p['englishWrites']));
+$p = $eplan([$erow(2, 7, ['name' => str_repeat('n', 501), 'description' => 'Desc'])]);
+check('type name 501', 'Row 2: English name is too long (maximum 500 characters)', $p['lines'][0]['message']);
+$catParents = [4 => ['id' => 4, 'name' => 'Light', 'instances_id' => 1, 'parentId' => 2]];
+$p = $eplan([$erow(2, 4, ['name' => str_repeat('n', 201)])], [], [], $catParents, 'assetCategories');
+check('category name 201', 'Row 2: English name is too long (maximum 200 characters)', $p['lines'][0]['message']);
+$p = $eplan([$erow(2, 4, ['name' => 'Lighting', 'description' => 'ignored'])], [], [], $catParents, 'assetCategories');
+check('category name change', [['parentId' => 4, 'changes' => ['name' => ['old' => 'Light', 'new' => 'Lighting']]]], $p['englishWrites']);
+$groupParents = [5 => ['id' => 5, 'name' => 'Camera', 'instances_id' => 1, 'parentId' => null]];
+$p = $eplan([$erow(2, 5, ['name' => str_repeat('n', 201)])], [], [], $groupParents, 'assetCategoriesGroups');
+check('group name 201', 'Row 2: English name is too long (maximum 200 characters)', $p['lines'][0]['message']);
+
+// Text that cannot be stored is refused when it would be written, not when it is unchanged
+$p = $eplan([$erow(2, 7, ['name' => "Lens \u{1F4F7}", 'description' => 'Desc'])]);
+check('emoji name', 'Row 2: English name contains a character that is not supported (such as an emoji): remove it', $p['lines'][0]['message']);
+$p = $eplan([$erow(2, 7, ['name' => 'Lens', 'description' => "## Description\nA\x0Bb"])]);
+check('control char description', 'Row 2: English description contains a control character (often pasted from Word): remove it', $p['lines'][0]['message']);
+$emojiParents = [7 => ['id' => 7, 'name' => "Lens \u{1F4F7}", 'description' => 'Desc', 'instances_id' => 1, 'parentId' => 3]];
+$p = $eplan([$erow(2, 7, ['name' => "Lens \u{1F4F7}", 'description' => 'Desc'])], [], [], $emojiParents);
+check('emoji unchanged ok', [], $p['lines']);
+
+// Scope: shared parents need the shared right, another business's parent is never changed
+$p = $eplan([$erow(3, 9, ['name' => 'Cable 2'])], ['canEditShared' => false]);
+check('shared without right', [['row' => 3, 'id' => 9, 'language' => null, 'type' => 'error', 'message' => 'Row 3: id 9 is shared by all businesses: its English text can only be changed with the permission to edit any asset type']], $p['lines']);
+check('shared without right no writes', [], $p['englishWrites']);
+$p = $eplan([$erow(3, 9, ['name' => 'Cable 2'])]);
+check('shared with right', [['parentId' => 9, 'changes' => ['name' => ['old' => 'Cable', 'new' => 'Cable 2']]]], $p['englishWrites']);
+$p = translationImportPlan('assetTypes', [$erow(3, 9, ['name' => 'Cable 2'])], $parentsById, $existing, $codes, $taken, ['updateEnglish' => true]);
+check('shared right off by default', 'error', $p['lines'][0]['type']);
+$foreign = [7 => ['id' => 7, 'name' => 'Lens', 'description' => 'Desc', 'instances_id' => 2, 'parentId' => 3]];
+$p = $eplan([$erow(2, 7, ['name' => 'Lens 2', 'description' => 'Desc'])], [], [], $foreign);
+check('other business', [['row' => 2, 'id' => 7, 'language' => null, 'type' => 'error', 'message' => 'Row 2: id 7 is not available to you']], $p['lines']);
+// ... but an unchanged English text on a shared row is no error
+$p = $eplan([$erow(3, 9, ['name' => 'Cable'])], ['canEditShared' => false]);
+check('shared unchanged ok', [], $p['lines']);
+// An id outside the scope is reported once, as before
+$p = $eplan([$erow(5, 99, ['name' => 'X'], ['fr' => ['name' => 'X']])]);
+check('unavailable with english', [[5, null, 'error']], $types($p));
+
+// Translations of a parent whose English changes are written against the NEW English
+$new7 = $hashOf('Lens 50 mm', 'Desc');
+$p = $eplan([$erow(2, 7, ['name' => 'Lens 50 mm', 'description' => 'Desc'], ['fr' => ['name' => 'Objectif 50 mm'], 'de' => ['description' => '## Description' . "\n" . 'Text']])]);
+check('new english hash lines', [[2, null, 'englishChange'], [2, 'fr', 'new'], [2, 'de', 'new']], $types($p));
+check('new english hash writes', [$new7, $new7], array_column($p['writes'], 'sourceHash'));
+// An English error leaves the hash alone (the file cannot be applied anyway)
+$p = $eplan([$erow(2, 7, ['name' => '', 'description' => 'Desc'], ['fr' => ['name' => 'Objectif']])]);
+check('english error old hash', $hash7, $p['writes'][0]['sourceHash']);
+check('english error blocks', 1, $p['summary']['errors']);
+
+// Kept translations: a current one follows the new English, a stale one stays stale
+$old9 = $hash9;
+$new9 = $hashOf('Cable 2', '');
+$current = [9 => ['fr' => ["{$t}_name" => 'Câble', "{$t}_slug" => 'cable', "{$t}_description" => null, "{$t}_sourceHash" => $old9],
+                  'de' => ["{$t}_name" => 'Kabel', "{$t}_slug" => 'kabel', "{$t}_description" => null, "{$t}_sourceHash" => 'stale-hash']]];
+$p = $eplan([$erow(3, 9, ['name' => 'Cable 2'], ['fr' => ['name' => 'Câble', 'slug' => 'cable'], 'de' => ['name' => 'Kabel', 'slug' => 'kabel']])], [], $current);
+check('kept lines', [[3, null, 'englishChange'], [3, 'fr', 'unchanged'], [3, 'de', 'unchanged']], $types($p));
+check('kept current message', 'Kept as the translation of the new English', $p['lines'][1]['message']);
+check('kept stale message', '', $p['lines'][2]['message']);
+check('kept current moves its hash only', [['parentId' => 9, 'language' => 'fr', 'clean' => [], 'sourceHash' => $new9]], $p['writes']);
+check('kept summary', $esummary(0, 0, 2, 0, 0, 0, 1, 0), $p['summary']);
+// A slug-only edit follows the same rule
+$p = $eplan([$erow(3, 9, ['name' => 'Cable 2'], ['fr' => ['slug' => 'cable-2'], 'de' => ['slug' => 'kabel-2']])], [], $current);
+check('slug only current', $new9, $p['writes'][0]['sourceHash']);
+check('slug only stale', 'stale-hash', $p['writes'][1]['sourceHash']);
+// A changed translation always gets the new hash, a language left empty keeps its stale state
+$p = $eplan([$erow(3, 9, ['name' => 'Cable 2'], ['fr' => ['name' => '', 'slug' => ''], 'de' => ['name' => 'Kabel neu']])], [], $current);
+check('changed and empty lines', [[3, null, 'englishChange'], [3, 'fr', 'skipped'], [3, 'de', 'updated']], $types($p));
+check('changed and empty writes', [['parentId' => 9, 'language' => 'de', 'clean' => ['name' => 'Kabel neu'], 'sourceHash' => $new9]], $p['writes']);
+// Without an English change, unchanged rows are still not written
+$p = $eplan([$erow(3, 9, ['name' => 'Cable'], ['fr' => ['name' => 'Câble', 'slug' => 'cable']])], [], $current);
+check('no english change no hash move', [], $p['writes']);
+
+// The untouched pre-fill is recognised against the old and the new English name
+$p = $eplan([$erow(2, 7, ['name' => 'Lens 50 mm', 'description' => 'Desc'], ['fr' => ['name' => 'Lens'], 'de' => ['name' => 'Lens 50 mm']])]);
+check('prefill old and new english', [[2, null, 'englishChange'], [2, 'fr', 'skipped'], [2, 'de', 'skipped']], $types($p));
+$p = $eplan([$erow(2, 7, ['name' => 'Lens 50 mm', 'description' => 'Desc'], ['de' => ['name' => 'Lens 50 mm']])], ['acceptEnglishNames' => true]);
+check('prefill accepted', [[2, null, 'englishChange'], [2, 'de', 'new']], $types($p));
+check('prefill accepted hash', $new7, $p['writes'][0]['sourceHash']);
+
+// Summary always matches the lines, English lines included
+$p = $eplan([
+    $erow(2, 7, ['name' => 'Lens 2', 'description' => "Included:\n- x"], ['fr' => ['name' => 'Objectif']]),
+    $erow(3, 9, ['name' => ''], ['fr' => ['slug' => 'objectif-2']]),
+    $erow(4, 99, ['name' => 'X']),
+]);
+$counted = ['new' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0, 'slugChanges' => 0, 'errors' => 0, 'englishChanges' => 0, 'warnings' => 0];
+$map += ['englishChange' => 'englishChanges', 'warning' => 'warnings'];
+foreach ($p['lines'] as $l) $counted[$map[$l['type']]]++;
+check('english summary matches lines', $counted, $p['summary']);
 
 echo "OK\n";

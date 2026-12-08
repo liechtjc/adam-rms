@@ -5,6 +5,7 @@
  */
 require_once __DIR__ . '/translationEntities.php';
 require_once __DIR__ . '/translationRules.php';
+require_once __DIR__ . '/translationActive.php';
 
 /**
  * Non-deleted parents, normalised to id, name, description (asset types only), instances_id
@@ -27,6 +28,38 @@ function translationParents(string $entity, int $instanceId, bool $includeShared
     else $DBLIB->where("$p.{$e['scopeColumn']}", $instanceId);
     $DBLIB->orderBy("$p.{$e['parentIdColumn']}", 'ASC');
     return array_map(fn($row) => translationNormaliseParent($e, $row), $DBLIB->get($p, null, "$p.*") ?: []);
+}
+
+/**
+ * Ids of the active asset types among the shared ones and those of $instanceId, in one query. A
+ * type is active when it has at least one asset with assets_deleted = 0 and no end date in the
+ * past; linked assets count too. A shared type (instances_id NULL) counts the assets of every
+ * business, a private type only the assets of its own business (the rule of api/assets/list.php
+ * in all-instances mode).
+ *
+ * @return int[]
+ */
+function translationActiveTypeIds(int $instanceId): array {
+    global $DBLIB;
+    $DBLIB->join('assetTypes', 'assetTypes.assetTypes_id = assets.assetTypes_id', 'INNER');
+    $DBLIB->where('assets.assets_deleted', 0);
+    $DBLIB->where('(assets.assets_endDate IS NULL OR assets.assets_endDate >= CURRENT_TIMESTAMP())');
+    $DBLIB->where('(assetTypes.instances_id IS NULL OR assets.instances_id = assetTypes.instances_id)');
+    $DBLIB->where('(assetTypes.instances_id IS NULL OR assetTypes.instances_id = ?)', [$instanceId]);
+    $DBLIB->groupBy('assets.assetTypes_id');
+    return array_map('intval', array_column($DBLIB->get('assets', null, ['assets.assetTypes_id']) ?: [], 'assetTypes_id'));
+}
+
+/**
+ * Active asset types, categories and groups visible to $instanceId (own plus shared), as sets of
+ * id => true keyed by entity name (see translationActiveSets()). Three queries.
+ */
+function translationActive(int $instanceId): array {
+    return translationActiveSets(
+        translationActiveTypeIds($instanceId),
+        translationParents('assetTypes', $instanceId, true),
+        translationParents('assetCategories', $instanceId, true)
+    );
 }
 
 /** One parent by id, normalised like translationParents (no scope check: callers scope first). */
@@ -153,6 +186,30 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
     }
     $DBLIB->onDuplicate($update);
     if ($DBLIB->insert($t, $data) === false) throw new RuntimeException($DBLIB->getLastError());
+}
+
+/**
+ * Overwrites the English text of one parent (import option updateEnglish). $values holds 'name'
+ * and/or 'description' (asset types only). The update repeats the scope (own business or shared,
+ * not soft-deleted) and must change exactly one row, else it throws, so the caller's transaction
+ * is rolled back. Permission checks (shared parents need ASSETS:EDIT:ANY_ASSET_TYPE) are the
+ * caller's: ids must come from translationParents(entity, <instance>, includeShared).
+ */
+function translationUpdateEnglish(string $entity, int $parentId, array $values, int $instanceId): void {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    $columns = ['name' => $e['nameColumn'], 'description' => $e['descriptionColumn']];
+    $data = [];
+    foreach ($values as $field => $value) {
+        if (($columns[$field] ?? null) === null) throw new InvalidArgumentException("No English $field for $entity");
+        $data[$columns[$field]] = (string)$value;
+    }
+    if (!$data) return;
+    $DBLIB->where($e['parentIdColumn'], $parentId);
+    $DBLIB->where("({$e['scopeColumn']} IS NULL OR {$e['scopeColumn']} = ?)", [$instanceId]);
+    if ($e['deletedColumn']) $DBLIB->where($e['deletedColumn'], 0);
+    if (!$DBLIB->update($e['parentTable'], $data)) throw new RuntimeException($DBLIB->getLastError() ?: "Could not update $entity $parentId");
+    if ($DBLIB->count !== 1) throw new RuntimeException("$entity $parentId was not updated");
 }
 
 /**

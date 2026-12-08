@@ -16,8 +16,11 @@ $PAGEDATA['translationLanguages'] = parseTranslationLanguages(getenv('TRANSLATIO
 $PAGEDATA['translationTabs'] = ['assetTypes' => $canTypes, 'assetCategories' => $canCategories, 'assetCategoriesGroups' => $canCategories];
 $PAGEDATA['translationCanShared'] = $canShared;
 
-$listParents = function (string $entity) use ($instanceId) {
-    return array_map(fn($p) => ['id' => $p['id'], 'name' => $p['name'], 'shared' => $p['instances_id'] === null],
+// Groups and categories holding no asset type with assets are marked inactive: the page lists
+// them only while "Include asset types without assets" is ticked
+$active = translationActive($instanceId);
+$listParents = function (string $entity) use ($instanceId, $active) {
+    return array_map(fn($p) => ['id' => $p['id'], 'name' => $p['name'], 'shared' => $p['instances_id'] === null, 'active' => isset($active[$entity][$p['id']])],
         translationParents($entity, $instanceId, true));
 };
 // Dropdown sources: categories are filtered by group, asset types by category or group. Shared

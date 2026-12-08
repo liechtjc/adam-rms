@@ -54,7 +54,7 @@
                                     <select class="form-control tr-parent-select">
                                         <option value="">Choose a category</option>
                                         {% for parent in translationCategories %}
-                                        <option value="{{ parent.id }}">{{ parent.name }}{{ parent.shared ? ' (shared)' : '' }}</option>
+                                        <option value="{{ parent.id }}"{{ parent.active ? '' : ' data-inactive="1"' }}>{{ parent.name }}{{ parent.shared ? ' (shared)' : '' }}</option>
                                         {% endfor %}
                                     </select>
                                 </div>
@@ -71,7 +71,7 @@
                                     <select class="form-control tr-parent-select">
                                         <option value="">Choose a group</option>
                                         {% for parent in translationGroups %}
-                                        <option value="{{ parent.id }}">{{ parent.name }}{{ parent.shared ? ' (shared)' : '' }}</option>
+                                        <option value="{{ parent.id }}"{{ parent.active ? '' : ' data-inactive="1"' }}>{{ parent.name }}{{ parent.shared ? ' (shared)' : '' }}</option>
                                         {% endfor %}
                                     </select>
                                 </div>
@@ -88,6 +88,11 @@
                                 <div class="form-group">
                                     <label>Maximum rows <small class="text-muted">(optional)</small></label>
                                     <input type="number" class="form-control tr-limit" style="max-width: 150px;" min="1" step="1">
+                                </div>
+                                <div class="form-group form-check">
+                                    <input type="checkbox" class="form-check-input tr-include-inactive" id="tr-{{ entity }}-include-inactive" value="1">
+                                    <label class="form-check-label" for="tr-{{ entity }}-include-inactive">Include asset types without assets</label>
+                                    <small class="form-text text-muted">Unticked, only asset types with at least one asset (not deleted, not past its end date) are exported and listed, with the categories and groups that hold them; a shared asset type counts the assets of every business. Not used for asset tags.</small>
                                 </div>
                                 {% if translationCanShared %}
                                 <div class="form-group form-check">
@@ -168,6 +173,21 @@ $(function () {
             return Number(count) + ' of these belong to shared asset types that you cannot translate.';
         }
         function exportShared() { return $pane.find('.tr-export-shared').is(':checked'); }
+        function includeInactive() { return $pane.find('.tr-include-inactive').is(':checked'); }
+        // Dropdowns list groups and categories holding no asset type with assets only while the
+        // box is ticked; every option is kept aside and the list rebuilt from it
+        var $parentSelects = $pane.find('.tr-parent-select');
+        $parentSelects.each(function () { $(this).data('options', $(this).children('option').clone()); });
+        function syncParentOptions() {
+            var all = includeInactive();
+            $parentSelects.each(function () {
+                var $select = $(this);
+                var value = $select.val() || '';
+                $select.empty().append($select.data('options').filter(function () { return all || !$(this).is('[data-inactive]'); }).clone());
+                $select.val($select.children('option[value="' + value + '"]').length ? value : '');
+            });
+        }
+        syncParentOptions();
         function currentParentSelect() {
             var mode = $mode.val();
             if (mode === 'category') return $pane.find('.tr-parent-category .tr-parent-select');
@@ -183,6 +203,7 @@ $(function () {
             var limit = $.trim($pane.find('.tr-limit').val());
             if (limit !== '') params.append('limit', limit);
             params.append('includeShared', exportShared() ? '1' : '0');
+            params.append('includeInactive', includeInactive() ? '1' : '0');
             if (mode === 'tags') params.append('tags', $tags.val());
             var $parent = currentParentSelect();
             if ($parent.length) params.append('parentId', $parent.val());
@@ -228,6 +249,7 @@ $(function () {
         $tags.on('input', tagsCheck);
         $pane.find('.tr-language, .tr-limit').on('change', function () { if ($mode.val() === 'tags') tagsCheck(); });
         $pane.find('.tr-export-shared').on('change', function () { if ($mode.val() === 'tags') tagsCheck(); });
+        $pane.find('.tr-include-inactive').on('change', function () { syncParentOptions(); $message.empty(); });
 
         // Download
         $pane.find('.tr-download').on('click', function () {

@@ -5,6 +5,7 @@
  */
 require_once __DIR__ . '/translationEntities.php';
 require_once __DIR__ . '/translationRules.php';
+require_once __DIR__ . '/translationActive.php';
 
 /**
  * Non-deleted parents, normalised to id, name, description (asset types only), instances_id
@@ -27,6 +28,38 @@ function translationParents(string $entity, int $instanceId, bool $includeShared
     else $DBLIB->where("$p.{$e['scopeColumn']}", $instanceId);
     $DBLIB->orderBy("$p.{$e['parentIdColumn']}", 'ASC');
     return array_map(fn($row) => translationNormaliseParent($e, $row), $DBLIB->get($p, null, "$p.*") ?: []);
+}
+
+/**
+ * Ids of the active asset types among the shared ones and those of $instanceId, in one query. A
+ * type is active when it has at least one asset with assets_deleted = 0 and no end date in the
+ * past; linked assets count too. A shared type (instances_id NULL) counts the assets of every
+ * business, a private type only the assets of its own business (the rule of api/assets/list.php
+ * in all-instances mode).
+ *
+ * @return int[]
+ */
+function translationActiveTypeIds(int $instanceId): array {
+    global $DBLIB;
+    $DBLIB->join('assetTypes', 'assetTypes.assetTypes_id = assets.assetTypes_id', 'INNER');
+    $DBLIB->where('assets.assets_deleted', 0);
+    $DBLIB->where('(assets.assets_endDate IS NULL OR assets.assets_endDate >= CURRENT_TIMESTAMP())');
+    $DBLIB->where('(assetTypes.instances_id IS NULL OR assets.instances_id = assetTypes.instances_id)');
+    $DBLIB->where('(assetTypes.instances_id IS NULL OR assetTypes.instances_id = ?)', [$instanceId]);
+    $DBLIB->groupBy('assets.assetTypes_id');
+    return array_map('intval', array_column($DBLIB->get('assets', null, ['assets.assetTypes_id']) ?: [], 'assetTypes_id'));
+}
+
+/**
+ * Active asset types, categories and groups visible to $instanceId (own plus shared), as sets of
+ * id => true keyed by entity name (see translationActiveSets()). Three queries.
+ */
+function translationActive(int $instanceId): array {
+    return translationActiveSets(
+        translationActiveTypeIds($instanceId),
+        translationParents('assetTypes', $instanceId, true),
+        translationParents('assetCategories', $instanceId, true)
+    );
 }
 
 /** One parent by id, normalised like translationParents (no scope check: callers scope first). */

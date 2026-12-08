@@ -123,6 +123,12 @@
                                     <label class="form-check-label" for="tr-{{ entity }}-accept-english">Accept names equal to English</label>
                                     <small class="form-text text-muted">Unticked, a name left as the pre-filled English name (with no slug or description) is skipped. Tick it when names read the same in every language, such as product names: they are then imported as translations. With it ticked, importing an exported file you have not changed creates English-named translations for every row and language in the file.</small>
                                 </div>
+                                <div class="form-group form-check">
+                                    <input type="checkbox" class="form-check-input tr-update-english" id="tr-{{ entity }}-update-english" value="1">
+                                    <label class="form-check-label" for="tr-{{ entity }}-update-english">Update the English text from the sheet</label>
+                                    <small class="form-text text-danger"><i class="fas fa-exclamation-triangle"></i> Destructive: overwrites the English name and description in AdamRMS. Shared asset types, categories and groups affect all businesses.</small>
+                                    <small class="form-text text-muted">English cells that differ from AdamRMS (ignoring spaces at the ends and line endings) replace the stored text. An empty name is refused; an empty description cell keeps the stored description. The English columns are locked in the exported file: to edit them, unprotect the sheet (there is no password; Excel: Review &gt; Unprotect Sheet, LibreOffice: Tools &gt; Protect Sheet). Changes made in AdamRMS after the export are not detected: check the old text of each English change in the preview. Translations in the same file stay up to date only if they were before; other languages become out of date.</small>
+                                </div>
                                 <button type="button" class="btn btn-default tr-preview"><i class="fas fa-search"></i> Preview</button>
                                 <button type="button" class="btn btn-success tr-apply" disabled><i class="fas fa-check"></i> Apply import</button>
                                 <div class="tr-import-result mt-3"></div>
@@ -296,24 +302,31 @@ $(function () {
         var $preview = $pane.find('.tr-preview');
         function importShared() { return $pane.find('.tr-import-shared').is(':checked'); }
         function acceptEnglish() { return $pane.find('.tr-accept-english').is(':checked'); }
+        function updateEnglish() { return $pane.find('.tr-update-english').is(':checked'); }
         // Bumped whenever the previewed input changes; a response from an older generation is ignored
         var generation = 0;
         function invalidate() { generation++; $apply.prop('disabled', true); }
         function setBusy(busy) {
             $preview.prop('disabled', busy);
             $file.prop('disabled', busy);
-            $pane.find('.tr-import-shared, .tr-accept-english').prop('disabled', busy);
+            $pane.find('.tr-import-shared, .tr-accept-english, .tr-update-english').prop('disabled', busy);
         }
+        // Summary columns; the English ones only come back when "Update the English text" was ticked
+        var SUMMARY = [['new', 'New'], ['updated', 'Updated'], ['unchanged', 'Unchanged'], ['skipped', 'Skipped'], ['slugChanges', 'Slug changes'], ['errors', 'Errors'], ['englishChanges', 'English changes'], ['warnings', 'Warnings']];
+        var LINE_CLASS = {error: 'table-danger', warning: 'table-warning', englishChange: 'table-info'};
         function renderResult(summary, lines) {
-            var html = '<table class="table table-sm table-bordered mb-2"><thead><tr><th>New</th><th>Updated</th><th>Unchanged</th><th>Skipped</th><th>Slug changes</th><th>Errors</th></tr></thead><tbody><tr>' +
-                ['new', 'updated', 'unchanged', 'skipped', 'slugChanges', 'errors'].map(function (key) {
-                    var cls = key === 'errors' && summary[key] > 0 ? ' class="table-danger"' : '';
+            var columns = SUMMARY.filter(function (column) { return summary[column[0]] !== undefined; });
+            var html = '<table class="table table-sm table-bordered mb-2"><thead><tr>' +
+                columns.map(function (column) { return '<th>' + column[1] + '</th>'; }).join('') + '</tr></thead><tbody><tr>' +
+                columns.map(function (column) {
+                    var key = column[0];
+                    var cls = (key === 'errors' && summary[key] > 0) ? ' class="table-danger"' : ((key === 'englishChanges' && summary[key] > 0) ? ' class="table-warning"' : '');
                     return '<td' + cls + '>' + Number(summary[key]) + '</td>';
                 }).join('') + '</tr></tbody></table>';
             if (lines && lines.length) {
                 html += '<div style="max-height: 320px; overflow: auto;"><table class="table table-sm table-striped"><thead><tr><th>Row</th><th>Language</th><th>Result</th><th>Details</th></tr></thead><tbody>' +
                     lines.map(function (line) {
-                        return '<tr' + (line.type === 'error' ? ' class="table-danger"' : '') + '><td>' + Number(line.row) + '</td><td>' +
+                        return '<tr' + (LINE_CLASS[line.type] ? ' class="' + LINE_CLASS[line.type] + '"' : '') + '><td>' + Number(line.row) + '</td><td>' +
                             (line.language ? line.language : '') + '</td><td>' + text(line.type) + '</td><td>' + (line.message ? line.message : '') + '</td></tr>';
                     }).join('') + '</tbody></table></div>';
             }
@@ -328,6 +341,7 @@ $(function () {
             body.append('mode', mode);
             body.append('includeShared', importShared() ? '1' : '0');
             body.append('acceptEnglishNames', acceptEnglish() ? '1' : '0');
+            body.append('updateEnglish', updateEnglish() ? '1' : '0');
             body.append('sheet', files[0]);
             var sentGeneration = generation;
             setBusy(true);
@@ -349,7 +363,7 @@ $(function () {
                 this.value = '';
             }
         });
-        $pane.find('.tr-import-shared, .tr-accept-english').on('change', function () { invalidate(); $result.empty(); });
+        $pane.find('.tr-import-shared, .tr-accept-english, .tr-update-english').on('change', function () { invalidate(); $result.empty(); });
 
         $preview.on('click', function () {
             $result.empty();
@@ -365,7 +379,11 @@ $(function () {
                 }
                 var r = json.response;
                 var clean = r.summary.errors === 0;
-                $result.html(alertHtml(clean ? 'info' : 'danger', clean ? 'Preview only: nothing has been saved yet. Apply the import to save these changes.' : 'Fix the errors in the spreadsheet and preview it again: nothing can be applied while there are errors.') + renderResult(r.summary, r.lines));
+                var english = Number(r.summary.englishChanges || 0);
+                var notice = !clean ? alertHtml('danger', 'Fix the errors in the spreadsheet and preview it again: nothing can be applied while there are errors.')
+                    : english > 0 ? alertHtml('warning', 'Preview only: nothing has been saved yet. Applying overwrites ' + english + ' English text(s) in AdamRMS: check the old text of each English change below.')
+                    : alertHtml('info', 'Preview only: nothing has been saved yet. Apply the import to save these changes.');
+                $result.html(notice + renderResult(r.summary, r.lines));
                 $apply.prop('disabled', !clean);
             });
         });
@@ -382,7 +400,8 @@ $(function () {
                     return; // Apply stays disabled: preview again before another attempt
                 }
                 var s = json.response.summary;
-                $result.html(alertHtml('success', 'Import applied: ' + Number(s['new']) + ' new, ' + Number(s.updated) + ' updated, ' + Number(s.unchanged) + ' unchanged, ' + Number(s.skipped) + ' skipped.') + renderResult(s, json.response.lines));
+                var englishDone = s.englishChanges !== undefined ? ', ' + Number(s.englishChanges) + ' English changes' : '';
+                $result.html(alertHtml('success', 'Import applied: ' + Number(s['new']) + ' new, ' + Number(s.updated) + ' updated, ' + Number(s.unchanged) + ' unchanged, ' + Number(s.skipped) + ' skipped' + englishDone + '.') + renderResult(s, json.response.lines));
             });
         });
     });

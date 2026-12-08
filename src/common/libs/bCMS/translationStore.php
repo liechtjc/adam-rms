@@ -189,6 +189,30 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
 }
 
 /**
+ * Overwrites the English text of one parent (import option updateEnglish). $values holds 'name'
+ * and/or 'description' (asset types only). The update repeats the scope (own business or shared,
+ * not soft-deleted) and must change exactly one row, else it throws, so the caller's transaction
+ * is rolled back. Permission checks (shared parents need ASSETS:EDIT:ANY_ASSET_TYPE) are the
+ * caller's: ids must come from translationParents(entity, <instance>, includeShared).
+ */
+function translationUpdateEnglish(string $entity, int $parentId, array $values, int $instanceId): void {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    $columns = ['name' => $e['nameColumn'], 'description' => $e['descriptionColumn']];
+    $data = [];
+    foreach ($values as $field => $value) {
+        if (($columns[$field] ?? null) === null) throw new InvalidArgumentException("No English $field for $entity");
+        $data[$columns[$field]] = (string)$value;
+    }
+    if (!$data) return;
+    $DBLIB->where($e['parentIdColumn'], $parentId);
+    $DBLIB->where("({$e['scopeColumn']} IS NULL OR {$e['scopeColumn']} = ?)", [$instanceId]);
+    if ($e['deletedColumn']) $DBLIB->where($e['deletedColumn'], 0);
+    if (!$DBLIB->update($e['parentTable'], $data)) throw new RuntimeException($DBLIB->getLastError() ?: "Could not update $entity $parentId");
+    if ($DBLIB->count !== 1) throw new RuntimeException("$entity $parentId was not updated");
+}
+
+/**
  * One message listing the required languages that are missing or out of date, for example
  * "Not translated: fr (missing), de (stale)"; empty array when nothing to report.
  *

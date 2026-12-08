@@ -24,4 +24,26 @@ check('200 characters is allowed', 1, count(parseTagInput(str_repeat('x', 200))[
 $r = parseTagInput("A-1\x01B");
 check('control characters are reported', 1, count($r['errors']));
 check('control character entry dropped', [], $r['tags']);
+
+// Classifying tags against the asset types a tag matches (a tag may match several, one per business)
+// typesByTag: lower-case tag => type ids; allowed: types the export may include now;
+// visible: allowed plus shared types hidden by the unticked box (own and shared types)
+$byTag = ['a-1' => [10], 'g-500' => [601], 'p-7' => [900], 'dup-1' => [10, 900], 'mix-1' => [601, 900]];
+$c = translationClassifyTags(['A-1', 'Nope-2'], $byTag, [10], [10, 601]);
+check('classify: found and unknown', ['types' => [10], 'unknown' => ['Nope-2'], 'hiddenShared' => [], 'otherBusiness' => []], $c);
+$c = translationClassifyTags(['G-500'], $byTag, [10], [10, 601]);
+check('classify: shared type hidden while unticked', ['types' => [], 'unknown' => [], 'hiddenShared' => ['G-500'], 'otherBusiness' => []], $c);
+$c = translationClassifyTags(['G-500'], $byTag, [10, 601], [10, 601]);
+check('classify: shared type allowed when ticked', [601], $c['types']);
+check('classify: ticked leaves no hidden tags', [], $c['hiddenShared']);
+$c = translationClassifyTags(['P-7'], $byTag, [10], [10, 601]);
+check('classify: private type of another business', ['types' => [], 'unknown' => [], 'hiddenShared' => [], 'otherBusiness' => ['P-7']], $c);
+$c = translationClassifyTags(['DUP-1'], $byTag, [10], [10, 601]);
+check('classify: same tag in two businesses keeps the allowed type', ['types' => [10], 'unknown' => [], 'hiddenShared' => [], 'otherBusiness' => []], $c);
+$c = translationClassifyTags(['MIX-1'], $byTag, [10], [10, 601]);
+check('classify: hidden shared wins over other business', ['types' => [], 'unknown' => [], 'hiddenShared' => ['MIX-1'], 'otherBusiness' => []], $c);
+$c = translationClassifyTags(['a-1', 'A-1', 'DUP-1'], $byTag, [10], [10]);
+check('classify: types are unique', [10], $c['types']);
+check('classify: matching ignores case', [], $c['unknown']);
+check('classify: empty input', ['types' => [], 'unknown' => [], 'hiddenShared' => [], 'otherBusiness' => []], translationClassifyTags([], [], [], []));
 echo "OK\n";

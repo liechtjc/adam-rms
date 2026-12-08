@@ -40,3 +40,47 @@ function parseTagInput(string $input): array {
     }
     return ['tags' => $tags, 'errors' => $errors];
 }
+
+/**
+ * Sorts typed tags by what the export can do with them. Pure, so it is tested without a database.
+ *
+ * A tag can match several asset types (the same tag in two of the user's businesses), so
+ * $typesByTag maps each lower-case tag to a list of type ids. $allowedTypeIds are the types the
+ * export may include now; $visibleTypeIds are the types of the current business plus shared types,
+ * i.e. what would be allowed with "Include shared asset types" ticked.
+ *
+ * - types: allowed types matched by any tag (unique, in tag order)
+ * - unknown: tags that match no asset in the user's businesses
+ * - hiddenShared: tags with no allowed type whose types are shared (tick the box to include them)
+ * - otherBusiness: tags whose types are private to another of the user's businesses
+ *
+ * @return array{types: int[], unknown: string[], hiddenShared: string[], otherBusiness: string[]}
+ */
+function translationClassifyTags(array $tags, array $typesByTag, array $allowedTypeIds, array $visibleTypeIds): array {
+    $allowed = array_flip($allowedTypeIds);
+    $visible = array_flip($visibleTypeIds);
+    $types = [];
+    $unknown = [];
+    $hiddenShared = [];
+    $otherBusiness = [];
+    foreach ($tags as $tag) {
+        $matched = $typesByTag[mb_strtolower((string)$tag, 'UTF-8')] ?? [];
+        if (!$matched) {
+            $unknown[] = $tag;
+            continue;
+        }
+        $found = false;
+        $isVisible = false;
+        foreach ($matched as $typeId) {
+            if (isset($allowed[$typeId])) {
+                $types[$typeId] = $typeId;
+                $found = true;
+            }
+            if (isset($visible[$typeId])) $isVisible = true;
+        }
+        if ($found) continue;
+        if ($isVisible) $hiddenShared[] = $tag;
+        else $otherBusiness[] = $tag;
+    }
+    return ['types' => array_values($types), 'unknown' => $unknown, 'hiddenShared' => $hiddenShared, 'otherBusiness' => $otherBusiness];
+}

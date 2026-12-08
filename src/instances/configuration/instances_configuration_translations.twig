@@ -92,7 +92,7 @@
                                 {% if translationCanShared %}
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-export-shared" id="tr-{{ entity }}-export-shared" value="1">
-                                    <label class="form-check-label" for="tr-{{ entity }}-export-shared">Include shared content</label>
+                                    <label class="form-check-label" for="tr-{{ entity }}-export-shared">Include shared asset types</label>
                                 </div>
                                 {% endif %}
                                 <div class="tr-export-message"></div>
@@ -108,7 +108,7 @@
                                 {% if translationCanShared %}
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-import-shared" id="tr-{{ entity }}-import-shared" value="1">
-                                    <label class="form-check-label" for="tr-{{ entity }}-import-shared">Include shared content</label>
+                                    <label class="form-check-label" for="tr-{{ entity }}-import-shared">Include shared asset types</label>
                                 </div>
                                 {% endif %}
                                 <div class="form-group form-check">
@@ -162,7 +162,7 @@ $(function () {
         // Hint about shared types hidden by the export; only actionable with the shared right
         function sharedHint(count) {
             if (!(count > 0)) return '';
-            if ($pane.find('.tr-export-shared').length) return Number(count) + ' of these belong to shared asset types: tick Include shared content';
+            if ($pane.find('.tr-export-shared').length) return Number(count) + ' of these belong to shared asset types: tick Include shared asset types';
             return Number(count) + ' of these belong to shared asset types that you cannot translate.';
         }
         function exportShared() { return $pane.find('.tr-export-shared').is(':checked'); }

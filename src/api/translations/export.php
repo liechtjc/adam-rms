@@ -84,7 +84,7 @@ switch ($mode) {
         $allowed = array_flip($resolved['types']);
         $hiddenShared = 0;
         if (!$includeShared) {
-            // A count only: tells the page to suggest "Include shared content", names nothing
+            // A count only: tells the page to suggest "Include shared asset types", names nothing
             foreach (translationParents($entityName, $instanceId, true) as $candidate) {
                 if ($candidate['instances_id'] === null && isset($allowed[$candidate['id']])) $hiddenShared++;
             }

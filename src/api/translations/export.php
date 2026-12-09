@@ -122,10 +122,11 @@ switch ($mode) {
         break;
 }
 
-// Entries without a live asset are left out unless asked for; tags name their assets, so the
-// tags mode is never filtered
+// Asset types without a live asset are left out unless asked for; tags name their assets, so the
+// tags mode is never filtered. Categories and groups are always all exported, like the
+// Categories page (instances/customCategories.php) lists them
 $onlyInactive = false;
-if ($mode !== 'tags' && !$includeInactive) {
+if ($entityName === 'assetTypes' && $mode !== 'tags' && !$includeInactive) {
     $active = translationOnlyActive($parents, translationActive($instanceId)[$entityName]);
     $onlyInactive = $parents && !$active;
     $parents = $active;

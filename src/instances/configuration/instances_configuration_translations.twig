@@ -187,7 +187,8 @@ $(function () {
         var $parentSelects = $pane.find('.tr-parent-select');
         $parentSelects.each(function () { $(this).data('options', $(this).children('option').clone()); });
         function syncParentOptions() {
-            var all = includeInactive();
+            // Only the asset types tab filters; the Categories and Groups tabs list everything
+            var all = includeInactive() || entity !== 'assetTypes';
             $parentSelects.each(function () {
                 var $select = $(this);
                 var value = $select.val() || '';

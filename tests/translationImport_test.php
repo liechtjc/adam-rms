@@ -103,7 +103,7 @@ check('wrong format rows', [], $r['rows']);
 $book = $typeBook();
 $book->getSheetByName('Translations')->setCellValueExplicit('C1', 'Notes', DataType::TYPE_STRING);
 $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
-check('missing header error', true, hasError($r['errors'], 'EN description'));
+check('missing header error', true, hasError($r['errors'], 'English description'));
 check('missing header rows', [], $r['rows']);
 $book = $typeBook();
 $book->getSheetByName('Translations')->setCellValueExplicit('E1', 'slugfr', DataType::TYPE_STRING);
@@ -129,12 +129,12 @@ foreach (['D1' => 'name_fr', 'E1' => 'slug_fr', 'F1' => 'description_fr'] as $ce
 $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
 check('lower case language headers still read', [], $r['errors']);
 
-// English column names: the export writes EN name / EN description, older files English name / English description
+// English column names: the export writes English name / English description; EN name / EN description read too
 $book = $typeBook();
-$book->getSheetByName('Translations')->setCellValueExplicit('B1', 'English name', DataType::TYPE_STRING);
-$book->getSheetByName('Translations')->setCellValueExplicit('C1', 'English description', DataType::TYPE_STRING);
+$book->getSheetByName('Translations')->setCellValueExplicit('B1', 'EN name', DataType::TYPE_STRING);
+$book->getSheetByName('Translations')->setCellValueExplicit('C1', 'en description', DataType::TYPE_STRING);
 $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
-check('old English column names still read', [], $r['errors']);
+check('EN column names read', [], $r['errors']);
 
 // Formula cell (never evaluated)
 $book = $typeBook();

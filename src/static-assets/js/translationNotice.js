@@ -5,27 +5,31 @@
  *
  *   warnings            lines from the server, e.g. "Missing translation for FR, DE"
  *   descriptionWarnings format problems of the English description (shown as a count, details on hover)
- *   onClosed            called when the notice is closed (the pages reload then)
+ *   onClosed            called when the notice closes, by itself after 4 seconds or by its cross (the pages reload then)
  *
- * Layout: a yellow strip on the left holds the warning icon, the text is a small table
- * (label, languages) and the close button sits at the right.
+ * Layout, like a small window: a white title bar ("Saved!", the close cross at its right end), then a
+ * yellow area with the circled exclamation mark on the left and a table (label, languages) on the right.
+ * Every line stays on one line.
  */
 (function () {
     var STYLE_ID = 'tr-notice-style';
+    var DURATION = 4000;
 
     function addStyle() {
         if (document.getElementById(STYLE_ID)) return;
         var style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent =
-            '.tr-notice.swal2-popup.swal2-toast{display:flex!important;flex-direction:row!important;align-items:stretch!important;padding:0!important;overflow:hidden;position:relative;width:auto!important;max-width:30rem}' +
-            '.tr-notice .tr-notice-icon{flex:0 0 3rem;display:flex;align-items:center;justify-content:center;background:#f8bb86;color:#fff;font-size:1.4rem}' +
-            '.tr-notice .swal2-content{margin:0!important;padding:.75rem 2.5rem .75rem .9rem!important;text-align:left!important;justify-content:flex-start!important}' +
-            '.tr-notice .swal2-close{position:absolute!important;top:.15rem!important;right:.3rem!important;margin:0!important;font-size:1.6rem}' +
-            '.tr-notice .tr-notice-title{font-weight:600;margin-bottom:.3rem}' +
+            '.tr-notice.swal2-popup.swal2-toast{display:block!important;padding:0!important;overflow:hidden;width:auto!important;min-width:22rem;max-width:36rem;text-align:left}' +
+            '.tr-notice .swal2-content{margin:0!important;padding:0!important;display:block!important;text-align:left!important}' +
+            '.tr-notice .tr-notice-bar{display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid #e3e3e3;padding:.35rem .5rem .35rem .9rem;font-weight:600}' +
+            '.tr-notice .tr-notice-close{border:0;background:none;color:#888;font-size:1.5rem;line-height:1;padding:0 .3rem;cursor:pointer}' +
+            '.tr-notice .tr-notice-close:hover{color:#333}' +
+            '.tr-notice .tr-notice-body{display:flex;align-items:center;background:#fdf1d4;padding:.7rem .9rem}' +
+            '.tr-notice .tr-notice-icon{flex:0 0 2.2rem;width:2.2rem;height:2.2rem;border:.15rem solid #d39200;border-radius:50%;color:#d39200;display:flex;align-items:center;justify-content:center;font-size:1.1rem;margin-right:.9rem}' +
             '.tr-notice table{border-collapse:collapse}' +
-            '.tr-notice td{padding:0 .8rem 0 0;vertical-align:top;text-align:left}' +
-            '.tr-notice td.tr-notice-label{white-space:nowrap;color:#555}';
+            '.tr-notice td{padding:0 .8rem 0 0;vertical-align:top;text-align:left;white-space:nowrap}' +
+            '.tr-notice td.tr-notice-label{color:#5a4a1a}';
         document.head.appendChild(style);
     }
 
@@ -56,24 +60,20 @@
             var count = descriptionWarnings.length;
             $table.append(row('Description format', count + (count === 1 ? ' problem' : ' problems') + ' (hover for details)', descriptionWarnings.join('\n')));
         }
-        var $body = $('<div></div>')
-            .append($('<div class="tr-notice-title"></div>').text('Saved!'))
-            .append($table);
+        var $close = $('<button type="button" class="tr-notice-close" aria-label="Close">&times;</button>').on('click', function () { Swal.close(); });
+        var $html = $('<div></div>')
+            .append($('<div class="tr-notice-bar"></div>').append($('<span></span>').text('Saved!'), $close))
+            .append($('<div class="tr-notice-body"></div>')
+                .append($('<div class="tr-notice-icon"><i class="fas fa-exclamation"></i></div>'), $table));
         Swal.fire({
             toast: true,
             position: 'top-end',
             showConfirmButton: false,
-            showCloseButton: true,
+            timer: DURATION,
             customClass: 'tr-notice',
-            html: $('<div></div>').append($body),
-            //Below the navbar; the icon strip is added as a sibling of the content
-            onBeforeOpen: function (popup) {
-                if (popup.parentNode) popup.parentNode.style.marginTop = '60px';
-                var icon = document.createElement('div');
-                icon.className = 'tr-notice-icon';
-                icon.innerHTML = '<i class="fas fa-exclamation"></i>';
-                popup.insertBefore(icon, popup.firstChild);
-            }
+            html: $html,
+            //Below the navbar
+            onBeforeOpen: function (popup) { if (popup.parentNode) popup.parentNode.style.marginTop = '60px'; }
         }).then(function () { if (onClosed) onClosed(); });
     };
 })();

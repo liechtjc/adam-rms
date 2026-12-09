@@ -29,20 +29,18 @@ $r = validateTranslationRow(['name' => str_repeat('a', 501)], false);
 check('name 501 error', true, hasError($r['errors'], 'Name'));
 check('name 501 not clean', [], $r['clean']);
 
-// Slug
+// Slug: free text (the public site turns it into a URL), trimmed, limited to the column length
 check('valid slug', ['slug' => 'objectifs-2'], validateTranslationRow(['slug' => ' objectifs-2 '], false)['clean']);
-foreach (['Objectifs!', 'Objectifs', '-lens', 'lens-', 'a--b', 'a b', 'é'] as $bad) {
-    $r = validateTranslationRow(['slug' => $bad], false);
-    check("bad slug '$bad' error", true, hasError($r['errors'], 'Slug'));
-    check("bad slug '$bad' not clean", [], $r['clean']);
+foreach (['Appareils photo / Caméras', 'Objectifs!', 'Objectifs', '-lens', 'lens-', 'a--b', 'a b', 'é', 'collections', 'search', 'api'] as $free) {
+    $r = validateTranslationRow(['slug' => $free], false);
+    check("free slug '$free' no error", [], $r['errors']);
+    check("free slug '$free' kept as typed", ['slug' => $free], $r['clean']);
 }
-check('slug 100 ok', [], validateTranslationRow(['slug' => str_repeat('a', 100)], false)['errors']);
-$r = validateTranslationRow(['slug' => str_repeat('a', 101)], false);
-check('slug 101 error', true, hasError($r['errors'], 'too long'));
-foreach (TRANSLATION_RESERVED_SLUGS as $reserved) {
-    $r = validateTranslationRow(['slug' => $reserved], false);
-    check("reserved $reserved", true, hasError($r['errors'], 'reserved'));
-}
+check('slug 500 ok', [], validateTranslationRow(['slug' => str_repeat('é', 500)], false)['errors']);
+$r = validateTranslationRow(['slug' => str_repeat('a', 501)], false);
+check('slug 501 error', ['Slug is too long (maximum 500 characters)'], $r['errors']);
+check('slug 501 not clean', [], $r['clean']);
+check('slug the length of a name', TRANSLATION_NAME_MAX, TRANSLATION_SLUG_MAX);
 
 // Description
 $r = validateTranslationRow(['description' => "Text\r\n\r\n## Included\r\n- A"], true);
@@ -59,7 +57,7 @@ $r = validateTranslationRow(['name' => 'N', 'description' => '  '], false);
 check('blank description fine without', [], $r['errors']);
 
 // Valid fields stay in clean next to invalid ones
-$r = validateTranslationRow(['name' => 'Ok', 'slug' => 'api'], false);
+$r = validateTranslationRow(['name' => 'Ok', 'slug' => str_repeat('s', 501)], false);
 check('partial clean', ['name' => 'Ok'], $r['clean']);
 check('partial one error', 1, count($r['errors']));
 

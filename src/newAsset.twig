@@ -308,23 +308,6 @@
                 timer: 3000
             });
 
-            function showTranslationWarning(warnings, descriptionWarnings) {
-                var parts = ['Saved.'];
-                if (descriptionWarnings && descriptionWarnings.length) {
-                    //The format is only reported (never blocks the save); the first three problems are enough to act on
-                    var shown = descriptionWarnings.slice(0, 3);
-                    parts.push('Description format: ' + shown.join('; ') + (descriptionWarnings.length > shown.length ? ' (and ' + (descriptionWarnings.length - shown.length) + ' more)' : '') + '.');
-                }
-                if (warnings && warnings.length) parts.push(warnings.join(' ') + ' Use Instances > Translations to update them.');
-                Swal.fire({
-                    toast: true,
-                    position: 'top-end',
-                    showConfirmButton: false,
-                    timer: 6000,
-                    type: 'warning',
-                    html: $('<span></span>').text(parts.join(' '))
-                });
-            }
 
             $('#saveButton').on('click', function() {
                 var formData = $("#addNewForm").serializeArray();

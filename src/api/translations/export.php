@@ -49,6 +49,8 @@ if (isset($_POST['limit']) && $_POST['limit'] !== '') {
     $limit = (int)$_POST['limit'];
 }
 $dryRun = (string)($_POST['dryRun'] ?? '0') === '1';
+// Off by default: only asset types with a live asset, and the categories and groups holding them
+$includeInactive = (string)($_POST['includeInactive'] ?? '0') === '1';
 $escape = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 
 // Taken before anything is read: a row changed while the file is built counts as changed after
@@ -120,14 +122,54 @@ switch ($mode) {
         break;
 }
 
+// Asset types without a live asset are left out unless asked for; tags name their assets, so the
+// tags mode is never filtered. Categories and groups are always all exported, like the
+// Categories page (instances/customCategories.php) lists them
+$onlyInactive = false;
+if ($entityName === 'assetTypes' && $mode !== 'tags' && !$includeInactive) {
+    $active = translationOnlyActive($parents, translationActive($instanceId)[$entityName]);
+    $onlyInactive = $parents && !$active;
+    $parents = $active;
+}
+
 if ($limit !== null) $parents = array_slice($parents, 0, $limit);
 
 if ($dryRun) {
     if ($mode === 'tags') finish(true, null, $tagReport);
     finish(true, null, ['rows' => count($parents)]);
 }
+if ($onlyInactive) {
+    finish(false, ["code" => "NOT-FOUND", "message" => "No " . ['assetTypes' => 'asset types', 'assetCategories' => 'categories', 'assetCategoriesGroups' => 'groups'][$entityName] . " with assets: tick Include asset types without assets"]);
+}
 // A workbook with a header only would look like a successful export
 if (!$parents) finish(false, ["code" => "NOT-FOUND", "message" => "Nothing to export"]);
+
+// Every exported row carries an English slug: an empty one (an entry created since the slugs were
+// added) is copied from the name now and frozen from then on. Same scope as the export, one
+// transaction with one audit entry listing the slugs filled
+if (translationMissingEnglishSlugs($parents)) {
+    try {
+        $DBLIB->startTransaction();
+        $filled = translationFillEnglishSlugs($entityName, $parents, $instanceId, $includeShared);
+        if ($filled) {
+            $auditData = json_encode(['filled' => array_map(fn($id, $slug) => ['id' => $id, 'slug' => $slug], array_keys($filled), array_values($filled))]);
+            if ($auditData === false) throw new RuntimeException('Filled slugs could not be recorded: ' . json_last_error_msg());
+            $bCMS->auditLog("TRANSLATIONS-EXPORT-SLUGS", $entity['parentTable'], $auditData, $AUTH->data['users_userid']);
+        }
+        if (!$DBLIB->commit()) throw new RuntimeException('Commit failed');
+    } catch (\Throwable $error) {
+        // MysqliDb keeps the failed query's builder state: no $DBLIB call except the rollback
+        try {
+            $DBLIB->rollback();
+        } catch (\Throwable $ignored) {
+        }
+        error_log('Translations export slug fill rolled back: ' . $error->getMessage());
+        finish(false, ["code" => "DATABASE-ERROR", "message" => "The English slugs could not be filled in: try again, and report it if it happens again"]);
+    }
+    foreach ($parents as $i => $parent) {
+        if (isset($filled[$parent['id']])) $parents[$i]['slug'] = $filled[$parent['id']];
+    }
+}
 
 $rowsByParent = translationRows($entityName, array_column($parents, 'id'));
 $spreadsheet = buildTranslationWorkbook($entityName, $parents, $rowsByParent, $languages, $exportedAt);
@@ -144,7 +186,7 @@ exit;
 /** @OA\Post(
  *     path="/translations/export.php",
  *     summary="Export Translations",
- *     description="Exports catalogue names (and asset type descriptions) as an .xlsx workbook for translation. With dryRun=1 returns JSON counts instead of a file.",
+ *     description="Exports catalogue names, English slugs (and asset type descriptions) as an .xlsx workbook for translation. With dryRun=1 returns JSON counts instead of a file. Except in mode tags, only asset types with at least one asset (not deleted, no end date in the past; for a shared type the assets of any business count) are exported, and only the categories and groups that hold them, unless includeInactive=1. An exported row whose English slug is empty first gets the slug copied from its name (stored, audited as TRANSLATIONS-EXPORT-SLUGS; not with dryRun). Slugs are free text: the public site turns them into URLs.",
  *     operationId="exportTranslations",
  *     tags={"translations"},
  *     @OA\Response(
@@ -160,6 +202,7 @@ exit;
  *     @OA\Parameter(name="tags", in="query", description="Asset tags (any text, separated by newlines, commas or semicolons), for mode tags", required="false", @OA\Schema(type="string")),
  *     @OA\Parameter(name="parentId", in="query", description="Category id (mode category) or group id (mode group)", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="includeShared", in="query", description="1 to include shared rows; needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE", required="false", @OA\Schema(type="integer")),
+ *     @OA\Parameter(name="includeInactive", in="query", description="1 to include asset types without assets, and the categories and groups holding none (modes all, untranslated, category and group)", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="limit", in="query", description="Maximum number of rows", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="dryRun", in="query", description="1 to return counts as JSON instead of a file", required="false", @OA\Schema(type="integer")),
  * )

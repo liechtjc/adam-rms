@@ -4,9 +4,6 @@
  * tested in tests/translationRules_test.php.
  */
 
-/** Slugs that would clash with fixed routes on the public site. */
-const TRANSLATION_RESERVED_SLUGS = ['collections', 'search', 'catalog', 'api'];
-
 /**
  * Fingerprint of the English text a translation was made from. Each part is trimmed and
  * its line endings are normalised, so whitespace differences never mark a translation stale.
@@ -72,29 +69,57 @@ function parseTranslationLanguages(?string $env): array {
 }
 
 /**
- * Proposes a URL slug for a translated name: Latin letters used in French, German, Italian,
- * Spanish and Portuguese are transliterated with a fixed table (iconv varies by platform),
- * everything else becomes a single "-". Appends -2, -3... while the slug is in $taken or
- * reserved. The result, suffix included, is at most $max characters.
- *
- * @param string[] $taken Slugs already in use (compared exactly, in lowercase)
+ * The slug of a title that has none: the title itself, trimmed and otherwise unchanged (null for a
+ * blank title). Slugs are free text, English and translated alike: AdamRMS checks no format and no
+ * uniqueness; the public site turns a slug into a URL (accents, case, length) and resolves
+ * duplicates. Once set, a slug is never changed automatically.
  */
-function proposeSlug(string $name, array $taken, int $max = 100): string {
-    static $table = [
-        'à' => 'a', 'á' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'å' => 'a', 'æ' => 'ae',
-        'ç' => 'c', 'è' => 'e', 'é' => 'e', 'ê' => 'e', 'ë' => 'e',
-        'ì' => 'i', 'í' => 'i', 'î' => 'i', 'ï' => 'i', 'ñ' => 'n',
-        'ò' => 'o', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o', 'ø' => 'o', 'œ' => 'oe',
-        'ù' => 'u', 'ú' => 'u', 'û' => 'u', 'ü' => 'u', 'ý' => 'y', 'ÿ' => 'y', 'ß' => 'ss',
-    ];
-    $slug = strtr(mb_strtolower($name, 'UTF-8'), $table);
-    $slug = trim(preg_replace('/[^a-z0-9]+/', '-', $slug), '-');
-    if ($slug === '') $slug = 'item';
-    $unavailable = array_merge($taken, TRANSLATION_RESERVED_SLUGS);
-    $candidate = rtrim(substr($slug, 0, $max), '-');
-    for ($n = 2; in_array($candidate, $unavailable, true); $n++) {
-        $suffix = '-' . $n;
-        $candidate = rtrim(substr($slug, 0, $max - strlen($suffix)), '-') . $suffix;
-    }
-    return $candidate;
+function translationSlugFromTitle(string $title): ?string {
+    $slug = trim($title);
+    return $slug === '' ? null : $slug;
 }
+
+/**
+ * The English slugs an export fills in: id => slug for every parent whose stored slug is empty
+ * (missing, null or blank), copied from its name with translationSlugFromTitle(). A parent with a
+ * blank name is left out. Parents keep their order.
+ *
+ * @param array[] $parents Normalised parents (id, name, slug)
+ * @return array<int, string>
+ */
+function translationMissingEnglishSlugs(array $parents): array {
+    $missing = [];
+    foreach ($parents as $parent) {
+        if (trim((string)($parent['slug'] ?? '')) !== '') continue;
+        $slug = translationSlugFromTitle((string)$parent['name']);
+        if ($slug !== null) $missing[(int)$parent['id']] = $slug;
+    }
+    return $missing;
+}
+
+/**
+ * Turns the statuses of the required languages (code => 'missing'|'stale'|'incomplete'|'ok') into
+ * the short lines of the save notice, for example "Missing translation for FR, DE". One line per
+ * kind, in a fixed order, language codes in upper case and in the given order; 'ok' is skipped.
+ * The caller passes required languages only, so an optional language is never mentioned.
+ *
+ * @param array<string, string> $statusByLanguage
+ * @return string[]
+ */
+function translationWarningLines(array $statusByLanguage): array {
+    $labels = [
+        'missing' => 'Missing translation',
+        'stale' => 'Stale translation',
+        'incomplete' => 'Incomplete translation (description missing)',
+    ];
+    $lines = [];
+    foreach ($labels as $status => $label) {
+        $codes = [];
+        foreach ($statusByLanguage as $code => $languageStatus) {
+            if ($languageStatus === $status) $codes[] = strtoupper((string)$code);
+        }
+        if ($codes) $lines[] = $label . ' for ' . implode(', ', $codes);
+    }
+    return $lines;
+}
+

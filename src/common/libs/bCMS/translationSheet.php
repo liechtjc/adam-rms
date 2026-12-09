@@ -7,7 +7,8 @@ require_once __DIR__ . '/translationRules.php';
 require_once __DIR__ . '/assetDescription.php';
 
 const TRANSLATION_NAME_MAX = 500;
-const TRANSLATION_SLUG_MAX = 100;
+/** Same as a name: an empty slug is copied from the name, so the column has the name's length. */
+const TRANSLATION_SLUG_MAX = 500;
 
 /** A cell as trimmed text; missing, null and array values give an empty string. */
 function translationSheetCell(array $row, string $key): string {
@@ -19,7 +20,9 @@ function translationSheetCell(array $row, string $key): string {
  * Validates a row with the keys name, slug and description (any may be missing, null or a number).
  * Returns ['clean' => array, 'errors' => string[]]. "clean" holds only the non-empty fields that
  * passed validation, so an empty cell can never wipe existing data. The caller rejects the row
- * when there are errors. A name is never compared with the English name here.
+ * when there are errors. A name is never compared with the English name here. A slug is free text
+ * (only its length is checked; the public site turns it into a URL). Characters that cannot be
+ * stored (emoji, control characters) are rejected by the workbook reader before this runs.
  */
 function validateTranslationRow(array $row, bool $hasDescription): array {
     $clean = [];
@@ -36,12 +39,8 @@ function validateTranslationRow(array $row, bool $hasDescription): array {
 
     $slug = translationSheetCell($row, 'slug');
     if ($slug !== '') {
-        if (!preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/', $slug)) {
-            $errors[] = 'Slug "' . $slug . '" may only contain lower-case letters, digits and single hyphens between them';
-        } elseif (mb_strlen($slug) > TRANSLATION_SLUG_MAX) {
+        if (mb_strlen($slug) > TRANSLATION_SLUG_MAX) {
             $errors[] = 'Slug is too long (maximum ' . TRANSLATION_SLUG_MAX . ' characters)';
-        } elseif (in_array($slug, TRANSLATION_RESERVED_SLUGS, true)) {
-            $errors[] = 'Slug "' . $slug . '" is reserved and cannot be used';
         } else {
             $clean['slug'] = $slug;
         }

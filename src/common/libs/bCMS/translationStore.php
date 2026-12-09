@@ -8,8 +8,9 @@ require_once __DIR__ . '/translationRules.php';
 require_once __DIR__ . '/translationActive.php';
 
 /**
- * Non-deleted parents, normalised to id, name, description (asset types only), instances_id
- * and parentId (group id of a category, category id of an asset type, null for a group).
+ * Non-deleted parents, normalised to id, name, slug (the English slug, '' when none),
+ * description (asset types only), instances_id and parentId (group id of a category, category id
+ * of an asset type, null for a group).
  * Own business only, plus shared rows (instances_id NULL) when $includeShared. Ordered by id.
  * Rows whose referenced parent is soft-deleted (a category in a deleted group) are excluded.
  * With $onlyId, only that parent is returned, and only when it passes the same scope rules.
@@ -62,7 +63,7 @@ function translationActive(int $instanceId): array {
     );
 }
 
-/** One parent by id, normalised like translationParents (no scope check: callers scope first). */
+/** One parent by id, normalised like translationParents (no scope check: callers scope first). Used by translationUpsert for the English name. */
 function translationParent(string $entity, int $parentId): ?array {
     global $DBLIB;
     $e = translationEntity($entity);
@@ -75,6 +76,7 @@ function translationNormaliseParent(array $e, array $row): array {
     $parent = [
         'id' => (int)$row[$e['parentIdColumn']],
         'name' => (string)$row[$e['nameColumn']],
+        'slug' => (string)($row[$e['slugColumn']] ?? ''),
         'instances_id' => $row[$e['scopeColumn']] === null ? null : (int)$row[$e['scopeColumn']],
         'parentId' => ($e['parentRefColumn'] && $row[$e['parentRefColumn']] !== null) ? (int)$row[$e['parentRefColumn']] : null,
     ];
@@ -113,42 +115,12 @@ function translationSource(string $entity, array $parent): string {
 }
 
 /**
- * Slugs already used in $language within the uniqueness scope of the parent, excluding the
- * parent's own row. Groups: all groups. Categories: categories of the same group (a NULL
- * group is one scope). Asset types: the whole asset type translation table.
- * Deliberately includes slugs of soft-deleted rows and of other businesses, to keep uniqueness
- * conservative.
- *
- * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
- * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
- * checked by the caller.
- *
- * @return string[]
- */
-function translationTakenSlugs(string $entity, string $language, int $parentId): array {
-    global $DBLIB;
-    $e = translationEntity($entity);
-    $t = $e['transTable'];
-    $idCol = $e['parentIdColumn'];
-    if ($entity === 'assetCategories') {
-        $self = translationParent($entity, $parentId);
-        $groupId = $self['parentId'] ?? null;
-        $DBLIB->join($e['parentTable'], "$t.$idCol = {$e['parentTable']}.$idCol", 'INNER');
-        if ($groupId === null) $DBLIB->where("{$e['parentTable']}.{$e['parentRefColumn']} IS NULL");
-        else $DBLIB->where("{$e['parentTable']}.{$e['parentRefColumn']}", $groupId);
-    }
-    $DBLIB->where("{$t}_language", $language);
-    $DBLIB->where("{$t}_slug IS NOT NULL");
-    $DBLIB->where("$t.$idCol", $parentId, '!=');
-    return array_column($DBLIB->get($t, null, ["{$t}_slug"]) ?: [], "{$t}_slug");
-}
-
-/**
  * Inserts or updates one translation. $clean holds the supplied fields (name, slug,
- * description). On insert the name falls back to the English one and a missing slug is
- * proposed; on an existing row only supplied fields change and the stored slug is frozen
- * unless a slug is supplied. The sourceHash is always set. Null and '' entries of $clean are
- * ignored. Throws RuntimeException when the insert fails.
+ * description). On insert the name falls back to the English one and a missing slug is copied
+ * from that name (translationSlugFromTitle; the import already supplies it); on an existing row
+ * only supplied fields change and the stored slug is frozen unless a slug is supplied. Slugs are
+ * free text: no format or uniqueness check. The sourceHash is always set. Null and '' entries of
+ * $clean are ignored. Throws RuntimeException when the insert fails.
  *
  * No scope or soft-delete filtering here: ids must come from translationParents(entity, <instance>,
  * includeShared); writing shared parents needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE,
@@ -163,22 +135,16 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
     $parent = translationParent($entity, $parentId);
     if ($parent === null) throw new InvalidArgumentException("Unknown $entity id $parentId");
 
-    $DBLIB->where($idCol, $parentId);
-    $DBLIB->where("{$t}_language", $language);
-    $exists = (bool)$DBLIB->getOne($t, [$idCol]);
-
     $name = $clean['name'] ?? $parent['name'];
     $data = [
         $idCol => $parentId,
         "{$t}_language" => $language,
         "{$t}_name" => $name,
-        "{$t}_slug" => $clean['slug'] ?? null,
+        // Only used on insert: on an existing row the slug is written only when supplied
+        "{$t}_slug" => $clean['slug'] ?? translationSlugFromTitle($name),
         "{$t}_sourceHash" => $sourceHash,
     ];
     if ($e['hasDescription']) $data["{$t}_description"] = $clean['description'] ?? null;
-    if (!$exists && !isset($clean['slug'])) {
-        $data["{$t}_slug"] = proposeSlug($name, translationTakenSlugs($entity, $language, $parentId));
-    }
 
     $update = ["{$t}_sourceHash"];
     foreach (['name', 'slug', 'description'] as $field) {
@@ -189,8 +155,8 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
 }
 
 /**
- * Overwrites the English text of one parent (import option updateEnglish). $values holds 'name'
- * and/or 'description' (asset types only). The update repeats the scope (own business or shared,
+ * Overwrites the English text of one parent (import option updateEnglish). $values holds 'name',
+ * 'slug' and/or 'description' (asset types only). The update repeats the scope (own business or shared,
  * not soft-deleted) and must change exactly one row, else it throws, so the caller's transaction
  * is rolled back. Permission checks (shared parents need ASSETS:EDIT:ANY_ASSET_TYPE) are the
  * caller's: ids must come from translationParents(entity, <instance>, includeShared).
@@ -198,7 +164,7 @@ function translationUpsert(string $entity, int $parentId, string $language, arra
 function translationUpdateEnglish(string $entity, int $parentId, array $values, int $instanceId): void {
     global $DBLIB;
     $e = translationEntity($entity);
-    $columns = ['name' => $e['nameColumn'], 'description' => $e['descriptionColumn']];
+    $columns = ['name' => $e['nameColumn'], 'slug' => $e['slugColumn'], 'description' => $e['descriptionColumn']];
     $data = [];
     foreach ($values as $field => $value) {
         if (($columns[$field] ?? null) === null) throw new InvalidArgumentException("No English $field for $entity");
@@ -210,6 +176,34 @@ function translationUpdateEnglish(string $entity, int $parentId, array $values, 
     if ($e['deletedColumn']) $DBLIB->where($e['deletedColumn'], 0);
     if (!$DBLIB->update($e['parentTable'], $data)) throw new RuntimeException($DBLIB->getLastError() ?: "Could not update $entity $parentId");
     if ($DBLIB->count !== 1) throw new RuntimeException("$entity $parentId was not updated");
+}
+
+/**
+ * Fills the empty English slugs of the parents about to be exported: each one in
+ * translationMissingEnglishSlugs($parents) gets the slug copied from its name. Every update repeats
+ * the export's scope (own business; shared rows only with $includeShared, which needs the server
+ * permission ASSETS:EDIT:ANY_ASSET_TYPE, checked by the caller; not soft-deleted) and only writes
+ * a slug that is still empty, so a slug set meanwhile is never overwritten. Returns id => slug for
+ * the rows actually filled. Throws RuntimeException when an update fails. No transaction and no
+ * audit entry here: the caller wraps both around this.
+ *
+ * @param array[] $parents Normalised parents from translationParents($entity, $instanceId, $includeShared)
+ * @return array<int, string>
+ */
+function translationFillEnglishSlugs(string $entity, array $parents, int $instanceId, bool $includeShared): array {
+    global $DBLIB;
+    $e = translationEntity($entity);
+    $filled = [];
+    foreach (translationMissingEnglishSlugs($parents) as $id => $slug) {
+        $DBLIB->where($e['parentIdColumn'], $id);
+        $DBLIB->where("({$e['slugColumn']} IS NULL OR TRIM({$e['slugColumn']}) = '')");
+        if ($includeShared) $DBLIB->where("({$e['scopeColumn']} IS NULL OR {$e['scopeColumn']} = ?)", [$instanceId]);
+        else $DBLIB->where($e['scopeColumn'], $instanceId);
+        if ($e['deletedColumn']) $DBLIB->where($e['deletedColumn'], 0);
+        if (!$DBLIB->update($e['parentTable'], [$e['slugColumn'] => $slug])) throw new RuntimeException($DBLIB->getLastError() ?: "Could not fill the slug of $entity $id");
+        if ($DBLIB->count === 1) $filled[$id] = $slug;
+    }
+    return $filled;
 }
 
 /**

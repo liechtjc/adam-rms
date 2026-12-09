@@ -22,15 +22,16 @@ function translationWorkbookTime(): string {
 }
 
 /**
- * Ordered header row: id, English name, (asset types) English description, then per language
- * name_<code>, slug_<code> and (asset types) description_<code>.
+ * Ordered header row: id, English name, English slug, (asset types) English description, then per
+ * language name_<code>, slug_<code> and (asset types) description_<code>. The import accepts files
+ * without "English slug" (exported before it was added).
  *
  * @param array<int, array{code: string}> $languages
  * @return string[]
  */
 function translationWorkbookHeaders(string $entity, array $languages): array {
     $hasDescription = translationEntity($entity)['hasDescription'];
-    $headers = ['id', 'English name'];
+    $headers = ['id', 'English name', 'English slug'];
     if ($hasDescription) $headers[] = 'English description';
     foreach ($languages as $language) {
         // Upper-case language codes, as everywhere on screen; the import reads either case
@@ -45,9 +46,10 @@ function translationWorkbookHeaders(string $entity, array $languages): array {
 /**
  * The hidden "meta" sheet holds entity (A1/B1), format (A2/B2) and the export time (A3/B3, UTC,
  * for example 2026-12-07T10:15:30Z), which the import uses to refuse overwriting rows changed
- * since the export.
+ * since the export. The English columns (name, slug, description) are locked. A translated slug
+ * cell holds the stored slug, or nothing when there is none (the import then copies the name).
  *
- * @param array[] $parents Normalised rows from translationParents()
+ * @param array[] $parents Normalised rows from translationParents() (slug: the English slug)
  * @param array $rowsByParent As returned by translationRows(): [parentId][language] => raw row
  * @param array<int, array{code: string}> $languages
  * @param string|null $exportedAt Export time as written to meta B3; null for now. The caller
@@ -57,7 +59,7 @@ function buildTranslationWorkbook(string $entity, array $parents, array $rowsByP
     $e = translationEntity($entity);
     $t = $e['transTable'];
     $hasDescription = $e['hasDescription'];
-    $readOnlyColumns = $hasDescription ? 3 : 2;
+    $readOnlyColumns = $hasDescription ? 4 : 3;
 
     $book = new Spreadsheet();
     $sheet = $book->getActiveSheet();
@@ -76,6 +78,7 @@ function buildTranslationWorkbook(string $entity, array $parents, array $rowsByP
         $column = 1;
         $put($column++, $rowNumber, $parent['id']);
         $put($column++, $rowNumber, $parent['name']);
+        $put($column++, $rowNumber, $parent['slug'] ?? '');
         if ($hasDescription) $put($column++, $rowNumber, $parent['description'] ?? '');
         foreach ($languages as $language) {
             $stored = $rowsByParent[$parent['id']][$language['code']] ?? null;
@@ -102,7 +105,8 @@ function buildTranslationWorkbook(string $entity, array $parents, array $rowsByP
     foreach ($headers as $i => $header) {
         $column = Coordinate::stringFromColumnIndex($i + 1);
         $isDescription = $header === 'English description' || str_starts_with($header, 'description_');
-        $width = $header === 'id' ? 10 : ($isDescription ? 60 : (str_starts_with($header, 'slug_') ? 30 : 35));
+        $isSlug = $header === 'English slug' || str_starts_with($header, 'slug_');
+        $width = $header === 'id' ? 10 : ($isDescription ? 60 : ($isSlug ? 30 : 35));
         $sheet->getColumnDimension($column)->setWidth($width);
         if ($isDescription) $sheet->getStyle("{$column}2:{$column}{$lastRow}")->getAlignment()->setWrapText(true);
     }

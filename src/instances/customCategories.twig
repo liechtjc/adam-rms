@@ -255,27 +255,6 @@
     </div>
     {% endif %}
     <script>
-        function showTranslationWarning(warnings, descriptionWarnings, onClosed) {
-            //Short lines; the notice stays until it is closed, so there is time to read it
-            var lines = $('<div></div>');
-            lines.append($('<strong></strong>').text('Saved!'));
-            (warnings || []).forEach(function (line) { lines.append($('<div></div>').text('Info: ' + line)); });
-            if (descriptionWarnings && descriptionWarnings.length) {
-                //Never blocks the save; the full list is in the tooltip
-                var count = descriptionWarnings.length;
-                lines.append($('<div></div>').attr('title', descriptionWarnings.join('\n')).text('Info: Description format: ' + count + (count === 1 ? ' problem' : ' problems') + ' (hover for details)'));
-            }
-            Swal.fire({
-                toast: true,
-                position: 'top-end',
-                showConfirmButton: false,
-                showCloseButton: true,
-                type: 'warning',
-                html: lines,
-                //Below the navbar, so it does not cover it
-                onBeforeOpen: function (popup) { if (popup.parentNode) popup.parentNode.style.marginTop = '60px'; }
-            }).then(function () { if (onClosed) onClosed(); });
-        }
 
         $(document).ready(function () {
             $('.modal').on('shown.bs.modal', function () {

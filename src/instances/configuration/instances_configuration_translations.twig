@@ -89,15 +89,17 @@
                                     <label>Maximum rows <small class="text-muted">(optional)</small></label>
                                     <input type="number" class="form-control tr-limit" style="max-width: 150px;" min="1" step="1">
                                 </div>
+                                {% if entity == 'assetTypes' %}
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-include-inactive" id="tr-{{ entity }}-include-inactive" value="1">
                                     <label class="form-check-label" for="tr-{{ entity }}-include-inactive">Include asset types without assets</label>
                                     <small class="form-text text-muted">Unticked, only asset types with at least one asset (not deleted, not past its end date) are exported and listed, with the categories and groups that hold them; a shared asset type counts the assets of every business. Not used for asset tags.</small>
                                 </div>
+                                {% endif %}
                                 {% if translationCanShared %}
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-export-shared" id="tr-{{ entity }}-export-shared" value="1">
-                                    <label class="form-check-label" for="tr-{{ entity }}-export-shared">Include shared asset types</label>
+                                    <label class="form-check-label" for="tr-{{ entity }}-export-shared">Include shared {{ label|lower }}</label>
                                     <small class="form-text text-muted"><i class="fas fa-globe"></i> Shared asset types, categories and groups are visible to all businesses: translations you change here affect all of them.</small>
                                 </div>
                                 {% endif %}
@@ -114,7 +116,7 @@
                                 {% if translationCanShared %}
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-import-shared" id="tr-{{ entity }}-import-shared" value="1">
-                                    <label class="form-check-label" for="tr-{{ entity }}-import-shared">Include shared asset types</label>
+                                    <label class="form-check-label" for="tr-{{ entity }}-import-shared">Include shared {{ label|lower }}</label>
                                     <small class="form-text text-muted"><i class="fas fa-globe"></i> Shared asset types, categories and groups are visible to all businesses: translations you change here affect all of them.</small>
                                 </div>
                                 {% endif %}
@@ -185,7 +187,8 @@ $(function () {
         var $parentSelects = $pane.find('.tr-parent-select');
         $parentSelects.each(function () { $(this).data('options', $(this).children('option').clone()); });
         function syncParentOptions() {
-            var all = includeInactive();
+            // Only the asset types tab filters; the Categories and Groups tabs list everything
+            var all = includeInactive() || entity !== 'assetTypes';
             $parentSelects.each(function () {
                 var $select = $(this);
                 var value = $select.val() || '';
@@ -314,6 +317,97 @@ $(function () {
         // Summary columns; the English ones only come back when "Update the English text" was ticked
         var SUMMARY = [['new', 'New'], ['updated', 'Updated'], ['unchanged', 'Unchanged'], ['skipped', 'Skipped'], ['slugChanges', 'Slug changes'], ['errors', 'Errors'], ['englishChanges', 'English changes'], ['warnings', 'Warnings']];
         var LINE_CLASS = {error: 'table-danger', warning: 'table-warning', englishChange: 'table-info'};
+        // allUnchanged: nothing to review (every language unchanged, or skipped as an untouched pre-filled English name).
+        // One entry per entity from the flat lines (one per spreadsheet row and language). Pure: no DOM.
+        // groupImportLines-begin
+        var LANGUAGE_RANK = {error: 5, 'new': 4, updated: 3, skipped: 2, unchanged: 1};
+        function groupImportLines(lines) {
+            var byId = {}, order = [], other = null;
+            (lines || []).forEach(function (line) {
+                var id = Number(line.id) || 0;
+                var entry;
+                if (!id) {
+                    if (!other) other = {id: 0, name: '', rowNumbers: [], languages: {}, notes: [], hasError: false, allUnchanged: false};
+                    entry = other;
+                } else {
+                    entry = byId[id];
+                    if (!entry) { entry = byId[id] = {id: id, name: '', rowNumbers: [], languages: {}, notes: [], hasError: false, allUnchanged: false}; order.push(entry); }
+                }
+                if (line.name && !entry.name) entry.name = line.name;
+                var row = Number(line.row) || 0;
+                if (row && entry.rowNumbers.indexOf(row) === -1) entry.rowNumbers.push(row);
+                var type = line.type, message = line.message || '', language = line.language || '';
+                if (type === 'error') entry.hasError = true;
+                if (language && LANGUAGE_RANK[type]) {
+                    var current = entry.languages[language];
+                    if (!current) entry.languages[language] = {type: type, message: message};
+                    else {
+                        if (LANGUAGE_RANK[type] > LANGUAGE_RANK[current.type]) current.type = type;
+                        if (message) current.message = current.message ? current.message + '\n' + message : message;
+                    }
+                } else if (language && type === 'slugChange') {
+                    // A slug edit alone still changes the stored row
+                    if (!entry.languages[language]) entry.languages[language] = {type: 'updated', message: message};
+                    else {
+                        var stored = entry.languages[language];
+                        if (LANGUAGE_RANK[stored.type] < LANGUAGE_RANK.updated) stored.type = 'updated';
+                        if (message) stored.message = stored.message ? stored.message + '\n' + message : message;
+                    }
+                }
+                if (message && (type === 'error' || type === 'warning' || type === 'slugChange' || type === 'englishChange' || (!language && type !== 'unchanged'))) {
+                    entry.notes.push({type: type, language: language, message: message});
+                }
+                if (type === 'warning' || type === 'englishChange') entry.hasChange = true;
+            });
+            var entries = (other ? [other] : []).concat(order);
+            entries.forEach(function (entry) {
+                var codes = Object.keys(entry.languages);
+                entry.allUnchanged = !entry.hasError && !entry.hasChange && entry.id !== 0 && codes.length > 0 &&
+                    codes.every(function (code) { return entry.languages[code].type === 'unchanged' || entry.languages[code].type === 'skipped'; }) && entry.notes.length === 0;
+                delete entry.hasChange;
+            });
+            // Entities with an error first (the "Other" row stays at the top), then the order of the file
+            var head = other ? [other] : [];
+            var rest = order.slice();
+            return head.concat(rest.filter(function (e) { return e.hasError; }), rest.filter(function (e) { return !e.hasError; }));
+        }
+        // groupImportLines-end
+        var LANGUAGE_BADGE = {'new': 'badge-success', updated: 'badge-primary', unchanged: 'badge-secondary', skipped: 'badge-warning', error: 'badge-danger'};
+        var LANGUAGE_LABEL = {'new': 'new', updated: 'updated', unchanged: 'unchanged', skipped: 'skipped', error: 'error'};
+        // Messages and names arrive HTML-escaped from the server
+        function attr(value) { return String(value).replace(/\n/g, '&#10;'); }
+        function importTable(entries, hideUnchanged) {
+            var languages = [];
+            entries.forEach(function (entry) { Object.keys(entry.languages).forEach(function (code) { if (languages.indexOf(code) === -1) languages.push(code); }); });
+            var hidden = 0, hiddenLanguages = [];
+            var body = entries.filter(function (entry) {
+                if (hideUnchanged && entry.allUnchanged) {
+                    hidden++;
+                    Object.keys(entry.languages).forEach(function (code) { if (hiddenLanguages.indexOf(code) === -1) hiddenLanguages.push(code); });
+                    return false;
+                }
+                return true;
+            }).map(function (entry) {
+                var rowTip = entry.rowNumbers.length ? ' title="Spreadsheet row ' + entry.rowNumbers.join(', ') + '"' : '';
+                var cells = '<td' + rowTip + '>' + (entry.id ? entry.id : '') + '</td><td>' + (entry.id ? (entry.name || '<span class="text-muted">?</span>') : '<em>Other</em>') + '</td>';
+                languages.forEach(function (code) {
+                    var l = entry.languages[code];
+                    cells += '<td>' + (l ? '<span class="badge ' + LANGUAGE_BADGE[l.type] + '"' + (l.message ? ' title="' + attr(l.message) + '"' : '') + '>' + LANGUAGE_LABEL[l.type] + '</span>' : '') + '</td>';
+                });
+                var notes = entry.notes.map(function (note) {
+                    var prefix = note.language ? note.language.toUpperCase() + ': ' : '';
+                    var rowNote = (note.type === 'error' && entry.rowNumbers.length && note.message.indexOf('Row ') !== 0) ? ' (row ' + entry.rowNumbers.join(', ') + ')' : '';
+                    return '<div class="' + (note.type === 'error' ? 'text-danger' : '') + '">' + prefix + note.message + rowNote + '</div>';
+                }).join('');
+                return '<tr' + (entry.hasError ? ' class="table-danger"' : '') + '>' + cells + '<td>' + notes + '</td></tr>';
+            }).join('');
+            // Every unchanged or skipped entity in one line, for example "16 unchanged or skipped: FR, DE"
+            if (hidden) body += '<tr class="text-muted"><td colspan="' + (languages.length + 3) + '"><strong>' + hidden + '</strong> unchanged or skipped: ' + hiddenLanguages.map(function (code) { return code.toUpperCase(); }).join(', ') + '</td></tr>';
+            // The title row stays visible while the list scrolls
+            var sticky = ' style="position: sticky; top: 0; z-index: 1; background: #fff; box-shadow: inset 0 -1px 0 #dee2e6;"';
+            var head = ['ID', 'EN name'].concat(languages.map(function (code) { return code.toUpperCase(); }), ['Notes']).map(function (title) { return '<th' + sticky + '>' + title + '</th>'; }).join('');
+            return {hidden: hidden, html: '<div style="max-height: 320px; overflow: auto;"><table class="table table-sm table-striped"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>'};
+        }
         function renderResult(summary, lines) {
             var columns = SUMMARY.filter(function (column) { return summary[column[0]] !== undefined; });
             var html = '<table class="table table-sm table-bordered mb-2"><thead><tr>' +
@@ -323,15 +417,19 @@ $(function () {
                     var cls = (key === 'errors' && summary[key] > 0) ? ' class="table-danger"' : ((key === 'englishChanges' && summary[key] > 0) ? ' class="table-warning"' : '');
                     return '<td' + cls + '>' + Number(summary[key]) + '</td>';
                 }).join('') + '</tr></tbody></table>';
-            if (lines && lines.length) {
-                html += '<div style="max-height: 320px; overflow: auto;"><table class="table table-sm table-striped"><thead><tr><th>Row</th><th>Language</th><th>Result</th><th>Details</th></tr></thead><tbody>' +
-                    lines.map(function (line) {
-                        return '<tr' + (LINE_CLASS[line.type] ? ' class="' + LINE_CLASS[line.type] + '"' : '') + '><td>' + Number(line.row) + '</td><td>' +
-                            (line.language ? line.language : '') + '</td><td>' + text(line.type) + '</td><td>' + (line.message ? line.message : '') + '</td></tr>';
-                    }).join('') + '</tbody></table></div>';
-            }
-            return html;
+            if (!lines || !lines.length) return html;
+            shownEntries = groupImportLines(lines);
+            return html + '<div class="tr-lines">' + linesHtml(true) + '</div>';
         }
+        // Lines of the last result shown; the "Hide unchanged" box redraws them without a new request
+        var shownEntries = [];
+        function linesHtml(hideUnchanged) {
+            var table = importTable(shownEntries, hideUnchanged);
+            return '<div class="mb-1"><label class="mr-3"><input type="checkbox" class="tr-hide-unchanged"' + (hideUnchanged ? ' checked' : '') + '> Hide unchanged and skipped</label></div>' + table.html;
+        }
+        $result.on('change', '.tr-hide-unchanged', function () {
+            $result.find('.tr-lines').html(linesHtml($(this).is(':checked')));
+        });
         function sendImport(mode) {
             var files = $file[0].files;
             if (!files.length) { $result.html(alertHtml('warning', 'Choose an .xlsx file to import')); return null; }

@@ -94,6 +94,8 @@ $response = [
     'lines' => array_map(fn($line) => [
         'row' => $line['row'],
         'id' => $line['id'],
+        // The entity's English name, to tell the lines apart (shortened, then escaped)
+        'name' => $escape(isset($parentsById[$line['id']]) ? mb_strimwidth((string)$parentsById[$line['id']]['name'], 0, 80, '…', 'UTF-8') : ''),
         'language' => $line['language'] === null ? null : $escape($line['language']),
         'type' => $line['type'],
         'message' => $escape($line['message']),

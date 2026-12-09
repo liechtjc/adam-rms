@@ -12,10 +12,10 @@ function check($label, $expected, $actual) {
 
 $languages = [['code' => 'fr', 'required' => true], ['code' => 'de', 'required' => false]];
 
-check('headers asset types', ['id', 'English name', 'English description', 'name_fr', 'slug_fr', 'description_fr', 'name_de', 'slug_de', 'description_de'],
+check('headers asset types', ['id', 'English name', 'English description', 'name_FR', 'slug_FR', 'description_FR', 'name_DE', 'slug_DE', 'description_DE'],
     translationWorkbookHeaders('assetTypes', $languages));
-check('headers categories', ['id', 'English name', 'name_fr', 'slug_fr', 'name_de', 'slug_de'], translationWorkbookHeaders('assetCategories', $languages));
-check('headers groups', ['id', 'English name', 'name_fr', 'slug_fr', 'name_de', 'slug_de'], translationWorkbookHeaders('assetCategoriesGroups', $languages));
+check('headers categories', ['id', 'English name', 'name_FR', 'slug_FR', 'name_DE', 'slug_DE'], translationWorkbookHeaders('assetCategories', $languages));
+check('headers groups', ['id', 'English name', 'name_FR', 'slug_FR', 'name_DE', 'slug_DE'], translationWorkbookHeaders('assetCategoriesGroups', $languages));
 
 function roundTrip(string $entity, array $parents, array $rows, array $languages, ?string $exportedAt = null) {
     $book = buildTranslationWorkbook($entity, $parents, $rows, $languages, $exportedAt);

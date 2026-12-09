@@ -69,7 +69,7 @@ check('absent group only de', ['de'], array_keys($r['rows'][0]['langs']));
 
 // A language in the sheet that is not configured is rejected
 $r = translationReadWorkbook(save(buildTranslationWorkbook('assetTypes', $typeParents, [], [$fr, $it])), 'assetTypes', $codes);
-check('unconfigured language error', true, hasError($r['errors'], '"it"'));
+check('unconfigured language error', true, hasError($r['errors'], '"IT"'));
 check('unconfigured language no rows', [], $r['rows']);
 
 // No language columns at all
@@ -108,17 +108,33 @@ check('missing header rows', [], $r['rows']);
 $book = $typeBook();
 $book->getSheetByName('Translations')->setCellValueExplicit('E1', 'slugfr', DataType::TYPE_STRING);
 $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
-check('partial language group error', true, hasError($r['errors'], 'slug_fr'));
+check('partial language group error', true, hasError($r['errors'], 'slug_FR'));
 check('partial language group rows', [], $r['rows']);
 $book = $typeBook();
 $book->getSheetByName('Translations')->setCellValueExplicit('G1', 'name_fr', DataType::TYPE_STRING);
 $r = translationReadWorkbook(save($book), 'assetTypes', $codes);
-check('duplicate column error', true, hasError($r['errors'], 'name_fr'));
+check('duplicate column error (lower case copy of an upper case header)', true, hasError($r['errors'], 'name_FR'));
 check('duplicate column rows', [], $r['rows']);
 $book = buildTranslationWorkbook('assetCategories', [['id' => 4, 'name' => 'Light', 'instances_id' => 1, 'parentId' => 2]], [], [$fr]);
 $book->getSheetByName('Translations')->setCellValueExplicit('E1', 'description_fr', DataType::TYPE_STRING);
 $r = translationReadWorkbook(save($book), 'assetCategories', $codes);
-check('description column on categories rejected', true, hasError($r['errors'], '"description_fr" is not expected'));
+check('description column on categories rejected', true, hasError($r['errors'], '"description_FR" is not expected'));
+
+// Header case: the export writes name_FR, files with name_fr (older exports) still read
+$book = $typeBook();
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('upper case language headers read', [], $r['errors']);
+$book = $typeBook();
+foreach (['D1' => 'name_fr', 'E1' => 'slug_fr', 'F1' => 'description_fr'] as $cell => $header) $book->getSheetByName('Translations')->setCellValueExplicit($cell, $header, DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('lower case language headers still read', [], $r['errors']);
+
+// English column names: the export writes English name / English description; EN name / EN description read too
+$book = $typeBook();
+$book->getSheetByName('Translations')->setCellValueExplicit('B1', 'EN name', DataType::TYPE_STRING);
+$book->getSheetByName('Translations')->setCellValueExplicit('C1', 'en description', DataType::TYPE_STRING);
+$r = translationReadWorkbook(save($book), 'assetTypes', $codes);
+check('EN column names read', [], $r['errors']);
 
 // Formula cell (never evaluated)
 $book = $typeBook();
@@ -343,7 +359,7 @@ check('new lines', [[2, 'fr', 'new'], [2, 'de', 'skipped']], $types($p));
 check('new writes', [
     ['parentId' => 7, 'language' => 'fr', 'clean' => ['name' => 'Objectif 50 mm'], 'sourceHash' => $hash7],
 ], $p['writes']);
-check('prefill message', 'Row 2, de: name is the English name with no slug or description: not imported', $p['lines'][1]['message']);
+check('prefill message', 'Row 2, DE: name is the English name with no slug or description: not imported', $p['lines'][1]['message']);
 check('new summary', $summary(1, 0, 0, 1, 0, 0), $p['summary']);
 check('no slug, no lookup', [], $calls);
 // ... also when the cell only differs by surrounding spaces
@@ -455,14 +471,14 @@ check('bad description error', [[2, 'fr', 'error']], $types($p));
 // Duplicate slug against existing slugs; the message never names another item
 $calls = [];
 $p = $plan([$row(2, 7, ['fr' => ['name' => 'Objectif', 'slug' => 'taken-slug']])]);
-check('taken slug line', [['row' => 2, 'id' => 7, 'language' => 'fr', 'type' => 'error', 'message' => 'Slug "taken-slug" is already in use in language fr']], $p['lines']);
+check('taken slug line', [['row' => 2, 'id' => 7, 'language' => 'fr', 'type' => 'error', 'message' => 'Slug "taken-slug" is already in use in language FR']], $p['lines']);
 check('taken slug no writes', [], $p['writes']);
 check('taken slug lookup', [['assetTypes', 'fr', 7]], $calls);
 
 // Duplicate slug within the sheet (asset types share one scope per language)
 $p = $plan([$row(2, 7, ['fr' => ['slug' => 'same']]), $row(3, 9, ['fr' => ['slug' => 'same']])]);
 check('sheet duplicate lines', [[2, 'fr', 'new'], [3, 'fr', 'error']], $types($p));
-check('sheet duplicate message', 'Slug "same" is already in use in language fr', $p['lines'][1]['message']);
+check('sheet duplicate message', 'Slug "same" is already in use in language FR', $p['lines'][1]['message']);
 check('sheet duplicate writes', [7], array_column($p['writes'], 'parentId'));
 // ... while the same slug in another language is fine
 $p = $plan([$row(2, 7, ['fr' => ['slug' => 'same']]), $row(3, 9, ['de' => ['slug' => 'same']])]);
@@ -531,7 +547,7 @@ $changedLater = [9 => ['fr' => [
     "{$t}_updatedUnix" => (string)($exportedAt + 60),
 ]]];
 $p = translationImportPlan('assetTypes', [$row(3, 9, ['fr' => ['name' => 'Objectif ancien']])], $parentsById, $changedLater, $codes, $taken, ['exportedAt' => $exportedAt]);
-check('changed since export line', [['row' => 3, 'id' => 9, 'language' => 'fr', 'type' => 'error', 'message' => 'Row 3, fr: changed since this file was exported (export the sheet again)']], $p['lines']);
+check('changed since export line', [['row' => 3, 'id' => 9, 'language' => 'fr', 'type' => 'error', 'message' => 'Row 3, FR: changed since this file was exported (export the sheet again)']], $p['lines']);
 check('changed since export no writes', [], $p['writes']);
 check('changed since export summary', $summary(0, 0, 0, 0, 0, 1), $p['summary']);
 // ... a slug change too

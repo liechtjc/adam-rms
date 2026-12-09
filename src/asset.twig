@@ -1642,8 +1642,8 @@
                         var translationWarnings = (data.response && data.response.translationWarnings) || [];
                         var descriptionWarnings = (data.response && data.response.descriptionWarnings) || [];
                         if (translationWarnings.length || descriptionWarnings.length) {
-                            //Show the notice first; the reload would otherwise discard it
-                            showTranslationWarning(translationWarnings, descriptionWarnings, function () { location.reload(); });
+                            //Reload at once; the notice appears on the fresh page
+                            showTranslationWarningAfterReload(translationWarnings, descriptionWarnings);
                         } else location.reload();
                     }, false);
                 });

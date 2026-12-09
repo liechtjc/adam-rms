@@ -5,7 +5,11 @@
  *
  *   warnings            lines from the server, e.g. "Missing translation for FR, DE"
  *   descriptionWarnings format problems of the English description (shown as a count, details on hover)
- *   onClosed            called when the notice closes, by itself after 4 seconds or by its cross (the pages reload then)
+ *   onClosed            called when the notice closes, by itself after 4 seconds or by its cross
+ *
+ * showTranslationWarningAfterReload(warnings, descriptionWarnings) is for pages that reload after saving: it
+ * keeps the notice in sessionStorage, reloads the page at once (the form disappears as it always did) and the
+ * notice appears on the fresh page. Stored notices older than one minute are dropped.
  *
  * Layout, like a small window: a white title bar ("Saved!", the close cross at its right end), then a
  * yellow area with the circled exclamation mark on the left and a table (label, languages) on the right.
@@ -76,4 +80,26 @@
             onBeforeOpen: function (popup) { if (popup.parentNode) popup.parentNode.style.marginTop = '60px'; }
         }).then(function () { if (onClosed) onClosed(); });
     };
+
+    var STORAGE_KEY = 'adamrms-translation-notice';
+
+    window.showTranslationWarningAfterReload = function (warnings, descriptionWarnings) {
+        try {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify({at: Date.now(), warnings: warnings || [], descriptionWarnings: descriptionWarnings || []}));
+        } catch (e) {
+            //No storage: show it first and reload when it closes
+            window.showTranslationWarning(warnings, descriptionWarnings, function () { location.reload(); });
+            return;
+        }
+        location.reload();
+    };
+
+    $(function () {
+        var stored = null;
+        try {
+            stored = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
+            sessionStorage.removeItem(STORAGE_KEY);
+        } catch (e) { stored = null; }
+        if (stored && Date.now() - stored.at < 60000) window.showTranslationWarning(stored.warnings, stored.descriptionWarnings);
+    });
 })();

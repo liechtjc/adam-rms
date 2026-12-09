@@ -219,7 +219,9 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
         if ($header === '') continue;
         // The language part is read in either case (the export writes name_FR, older files name_fr)
         // and shown in upper case in messages
-        if (preg_match('/^(name|slug|description)_(.+)$/i', $header, $hm)) $header = strtolower($hm[1]) . '_' . strtoupper($hm[2]);
+        // The English columns are called EN name and EN description (older files: English name, English description)
+        if (preg_match('/^(?:en|english) (name|description)$/i', $header, $em)) $header = 'EN ' . strtolower($em[1]);
+        elseif (preg_match('/^(name|slug|description)_(.+)$/i', $header, $hm)) $header = strtolower($hm[1]) . '_' . strtoupper($hm[2]);
         if (isset($columns[$header])) { $errors[] = "Column \"$header\" appears more than once"; continue; }
         $columns[$header] = $c;
     }
@@ -287,8 +289,8 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
         $sheetRow = ['row' => $r, 'id' => $id, 'langs' => $langs];
         if ($readEnglish) {
             $sheetRow['english'] = [
-                'name' => translationImportCellText($sheet, $columns['English name'], $r),
-                'description' => $hasDescription ? translationImportCellText($sheet, $columns['English description'], $r) : '',
+                'name' => translationImportCellText($sheet, $columns['EN name'], $r),
+                'description' => $hasDescription ? translationImportCellText($sheet, $columns['EN description'], $r) : '',
             ];
         }
         $rows[] = $sheetRow;

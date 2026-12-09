@@ -22,7 +22,7 @@ function translationWorkbookTime(): string {
 }
 
 /**
- * Ordered header row: id, English name, (asset types) English description, then per language
+ * Ordered header row: id, EN name, (asset types) EN description, then per language
  * name_<code>, slug_<code> and (asset types) description_<code>.
  *
  * @param array<int, array{code: string}> $languages
@@ -30,8 +30,8 @@ function translationWorkbookTime(): string {
  */
 function translationWorkbookHeaders(string $entity, array $languages): array {
     $hasDescription = translationEntity($entity)['hasDescription'];
-    $headers = ['id', 'English name'];
-    if ($hasDescription) $headers[] = 'English description';
+    $headers = ['id', 'EN name'];
+    if ($hasDescription) $headers[] = 'EN description';
     foreach ($languages as $language) {
         // Upper-case language codes, as everywhere on screen; the import reads either case
         $code = strtoupper($language['code']);
@@ -101,7 +101,7 @@ function buildTranslationWorkbook(string $entity, array $parents, array $rowsByP
     // Widths: descriptions wide and wrapped, names and slugs medium; data rows aligned to the top
     foreach ($headers as $i => $header) {
         $column = Coordinate::stringFromColumnIndex($i + 1);
-        $isDescription = $header === 'English description' || str_starts_with($header, 'description_');
+        $isDescription = $header === 'EN description' || str_starts_with($header, 'description_');
         $width = $header === 'id' ? 10 : ($isDescription ? 60 : (str_starts_with($header, 'slug_') ? 30 : 35));
         $sheet->getColumnDimension($column)->setWidth($width);
         if ($isDescription) $sheet->getStyle("{$column}2:{$column}{$lastRow}")->getAlignment()->setWrapText(true);

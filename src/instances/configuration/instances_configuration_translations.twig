@@ -376,9 +376,13 @@ $(function () {
         function importTable(entries, hideUnchanged) {
             var languages = [];
             entries.forEach(function (entry) { Object.keys(entry.languages).forEach(function (code) { if (languages.indexOf(code) === -1) languages.push(code); }); });
-            var hidden = 0;
+            var hidden = 0, hiddenLanguages = [];
             var body = entries.filter(function (entry) {
-                if (hideUnchanged && entry.allUnchanged) { hidden++; return false; }
+                if (hideUnchanged && entry.allUnchanged) {
+                    hidden++;
+                    Object.keys(entry.languages).forEach(function (code) { if (hiddenLanguages.indexOf(code) === -1) hiddenLanguages.push(code); });
+                    return false;
+                }
                 return true;
             }).map(function (entry) {
                 var rowTip = entry.rowNumbers.length ? ' title="Spreadsheet row ' + entry.rowNumbers.join(', ') + '"' : '';
@@ -394,7 +398,11 @@ $(function () {
                 }).join('');
                 return '<tr' + (entry.hasError ? ' class="table-danger"' : '') + '>' + cells + '<td>' + notes + '</td></tr>';
             }).join('');
-            var head = '<th>ID</th><th>English name</th>' + languages.map(function (code) { return '<th>' + code.toUpperCase() + '</th>'; }).join('') + '<th>Notes</th>';
+            // Every unchanged or skipped entity in one line, for example "16 unchanged or skipped: FR, DE"
+            if (hidden) body += '<tr class="text-muted"><td colspan="' + (languages.length + 3) + '"><strong>' + hidden + '</strong> unchanged or skipped: ' + hiddenLanguages.map(function (code) { return code.toUpperCase(); }).join(', ') + '</td></tr>';
+            // The title row stays visible while the list scrolls
+            var sticky = ' style="position: sticky; top: 0; z-index: 1; background: #fff; box-shadow: inset 0 -1px 0 #dee2e6;"';
+            var head = ['ID', 'English name'].concat(languages.map(function (code) { return code.toUpperCase(); }), ['Notes']).map(function (title) { return '<th' + sticky + '>' + title + '</th>'; }).join('');
             return {hidden: hidden, html: '<div style="max-height: 320px; overflow: auto;"><table class="table table-sm table-striped"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>'};
         }
         function renderResult(summary, lines) {
@@ -414,8 +422,7 @@ $(function () {
         var shownEntries = [];
         function linesHtml(hideUnchanged) {
             var table = importTable(shownEntries, hideUnchanged);
-            return '<div class="mb-1"><label class="mr-3"><input type="checkbox" class="tr-hide-unchanged"' + (hideUnchanged ? ' checked' : '') + '> Hide unchanged</label>' +
-                '<small class="text-muted">' + (table.hidden ? table.hidden + ' unchanged hidden' : '') + '</small></div>' + table.html;
+            return '<div class="mb-1"><label class="mr-3"><input type="checkbox" class="tr-hide-unchanged"' + (hideUnchanged ? ' checked' : '') + '> Hide unchanged and skipped</label></div>' + table.html;
         }
         $result.on('change', '.tr-hide-unchanged', function () {
             $result.find('.tr-lines').html(linesHtml($(this).is(':checked')));

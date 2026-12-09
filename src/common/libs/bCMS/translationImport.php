@@ -217,6 +217,9 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
     for ($c = 1; $c <= $lastColumn; $c++) {
         $header = trim(translationImportCellText($sheet, $c, 1));
         if ($header === '') continue;
+        // The language part is read in either case (the export writes name_FR, older files name_fr)
+        // and shown in upper case in messages
+        if (preg_match('/^(name|slug|description)_(.+)$/i', $header, $hm)) $header = strtolower($hm[1]) . '_' . strtoupper($hm[2]);
         if (isset($columns[$header])) { $errors[] = "Column \"$header\" appears more than once"; continue; }
         $columns[$header] = $c;
     }
@@ -227,12 +230,13 @@ function translationReadWorkbook(string $path, string $entity, array $languages,
     $groups = [];
     foreach ($columns as $header => $c) {
         if (!preg_match('/^(name|slug|description)_(.*)$/', $header, $m)) continue;
-        if (!in_array($m[2], $languages, true)) { $errors[] = "Column \"$header\": language \"{$m[2]}\" is not configured"; continue; }
+        $code = strtolower($m[2]);
+        if (!in_array($code, $languages, true)) { $errors[] = "Column \"$header\": language \"" . strtoupper($m[2]) . "\" is not configured"; continue; }
         if (!in_array($m[1], $fields, true)) { $errors[] = "Column \"$header\" is not expected for " . translationImportLabel($entity); continue; }
-        $groups[$m[2]][$m[1]] = $c;
+        $groups[$code][$m[1]] = $c;
     }
     foreach ($groups as $code => $group) {
-        foreach ($fields as $field) if (!isset($group[$field])) $errors[] = "Missing column \"{$field}_$code\"";
+        foreach ($fields as $field) if (!isset($group[$field])) $errors[] = "Missing column \"{$field}_" . strtoupper($code) . "\"";
     }
     if (!$groups && !$errors) $errors[] = 'No translation columns found (name_<language>, slug_<language>)';
     if ($errors) return $fail($errors);
@@ -453,7 +457,7 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
         foreach ($row['langs'] as $language => $cells) {
             $language = (string)$language;
             if (!in_array($language, $languages, true)) {
-                $line($row, $language, 'error', "Language \"$language\" is not configured");
+                $line($row, $language, 'error', "Language \"" . strtoupper($language) . "\" is not configured");
                 continue;
             }
             $checked = validateTranslationRow($cells, $e['hasDescription']);
@@ -473,7 +477,7 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
             // unless the user explicitly accepts names equal to English
             $englishNames = $newName === null ? [trim((string)$parent['name'])] : [trim((string)$parent['name']), trim($newName)];
             if (!$acceptEnglishNames && $stored === null && array_keys($clean) === ['name'] && in_array(trim($clean['name']), $englishNames, true)) {
-                $line($row, $language, 'skipped', "Row {$row['row']}, $language: name is the English name with no slug or description: not imported");
+                $line($row, $language, 'skipped', "Row {$row['row']}, " . strtoupper($language) . ": name is the English name with no slug or description: not imported");
                 continue;
             }
             $storedSlug = $stored === null ? '' : (string)($stored["{$t}_slug"] ?? '');
@@ -482,7 +486,7 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
                 // Groups and asset types: one scope per language; categories: per group
                 $scope = $language . '|' . ($entity === 'assetCategories' ? 'group:' . ($parent['parentId'] ?? 'none') : 'all');
                 if (isset($assigned[$scope][$clean['slug']]) || in_array($clean['slug'], $takenSlugs($entity, $language, $id), true)) {
-                    $line($row, $language, 'error', "Slug \"{$clean['slug']}\" is already in use in language $language");
+                    $line($row, $language, 'error', "Slug \"{$clean['slug']}\" is already in use in language " . strtoupper($language));
                     continue;
                 }
             }
@@ -495,7 +499,7 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
             }
             $type = $stored === null ? 'new' : ($changed ? 'updated' : 'unchanged');
             if ($type === 'updated' && $exportedAt !== null && isset($stored["{$t}_updatedUnix"]) && (int)$stored["{$t}_updatedUnix"] > $exportedAt) {
-                $line($row, $language, 'error', "Row {$row['row']}, $language: changed since this file was exported (export the sheet again)");
+                $line($row, $language, 'error', "Row {$row['row']}, " . strtoupper($language) . ": changed since this file was exported (export the sheet again)");
                 continue;
             }
             $storedHash = $stored === null ? '' : (string)($stored["{$t}_sourceHash"] ?? '');

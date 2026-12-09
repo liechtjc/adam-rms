@@ -33,9 +33,11 @@ function translationWorkbookHeaders(string $entity, array $languages): array {
     $headers = ['id', 'English name'];
     if ($hasDescription) $headers[] = 'English description';
     foreach ($languages as $language) {
-        $headers[] = 'name_' . $language['code'];
-        $headers[] = 'slug_' . $language['code'];
-        if ($hasDescription) $headers[] = 'description_' . $language['code'];
+        // Upper-case language codes, as everywhere on screen; the import reads either case
+        $code = strtoupper($language['code']);
+        $headers[] = 'name_' . $code;
+        $headers[] = 'slug_' . $code;
+        if ($hasDescription) $headers[] = 'description_' . $code;
     }
     return $headers;
 }

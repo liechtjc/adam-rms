@@ -492,12 +492,14 @@ function translationImportPlan(string $entity, array $sheetRows, array $parentsB
             }
 
             $stored = $existingByParent[$id][$language] ?? null;
-            // The export pre-fills name_<code> with the English name: alone (no slug, no description)
-            // on a language with no stored row it is an untouched pre-fill, not a translation,
-            // unless the user explicitly accepts names equal to English
+            // The export pre-fills name_<code> with the English name and slug_<code> with the same text:
+            // on a language with no stored row, a name equal to English with no description and a slug that
+            // is absent or the same text is an untouched pre-fill, not a translation, unless the user
+            // explicitly accepts names equal to English
             $englishNames = $newName === null ? [trim((string)$parent['name'])] : [trim((string)$parent['name']), trim($newName)];
-            if (!$acceptEnglishNames && $stored === null && array_keys($clean) === ['name'] && in_array(trim($clean['name']), $englishNames, true)) {
-                $line($row, $language, 'skipped', "Row {$row['row']}, " . strtoupper($language) . ": name is the English name with no slug or description: not imported");
+            $nameOnly = !array_diff(array_keys($clean), ['name', 'slug']) && isset($clean['name']) && (!isset($clean['slug']) || trim($clean['slug']) === trim($clean['name']));
+            if (!$acceptEnglishNames && $stored === null && $nameOnly && in_array(trim($clean['name']), $englishNames, true)) {
+                $line($row, $language, 'skipped', "Row {$row['row']}, " . strtoupper($language) . ": name and slug are the pre-filled English name: not imported");
                 continue;
             }
             $storedSlug = $stored === null ? '' : (string)($stored["{$t}_slug"] ?? '');

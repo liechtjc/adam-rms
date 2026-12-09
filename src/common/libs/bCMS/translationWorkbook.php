@@ -47,7 +47,7 @@ function translationWorkbookHeaders(string $entity, array $languages): array {
  * The hidden "meta" sheet holds entity (A1/B1), format (A2/B2) and the export time (A3/B3, UTC,
  * for example 2026-12-07T10:15:30Z), which the import uses to refuse overwriting rows changed
  * since the export. The English columns (name, slug, description) are locked. A translated slug
- * cell holds the stored slug, or nothing when there is none (the import then copies the name).
+ * cell holds the stored slug, or the translated name (the English name when untranslated) when there is none.
  *
  * @param array[] $parents Normalised rows from translationParents() (slug: the English slug)
  * @param array $rowsByParent As returned by translationRows(): [parentId][language] => raw row
@@ -82,8 +82,11 @@ function buildTranslationWorkbook(string $entity, array $parents, array $rowsByP
         if ($hasDescription) $put($column++, $rowNumber, $parent['description'] ?? '');
         foreach ($languages as $language) {
             $stored = $rowsByParent[$parent['id']][$language['code']] ?? null;
-            $put($column++, $rowNumber, $stored !== null ? ($stored["{$t}_name"] ?? $parent['name']) : $parent['name']);
-            $put($column++, $rowNumber, $stored["{$t}_slug"] ?? '');
+            $name = $stored !== null ? ($stored["{$t}_name"] ?? $parent['name']) : $parent['name'];
+            $put($column++, $rowNumber, $name);
+            // The slug cell holds the stored slug, or the title when there is none (the slug starts as a copy of the title)
+            $storedSlug = (string)($stored["{$t}_slug"] ?? '');
+            $put($column++, $rowNumber, trim($storedSlug) !== '' ? $storedSlug : $name);
             if ($hasDescription) $put($column++, $rowNumber, $stored["{$t}_description"] ?? '');
         }
     }

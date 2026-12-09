@@ -49,19 +49,24 @@ check('three entries', [['code' => 'fr', 'required' => true], ['code' => 'de', '
 check('bare code, invalid dropped, lowercased', [['code' => 'fr', 'required' => true], ['code' => 'it', 'required' => false]], parseTranslationLanguages('FR,xx1,it:optional'));
 check('spaces trimmed', [['code' => 'es', 'required' => false]], parseTranslationLanguages(' es : optional '));
 
-// Slugs
-check('plain', 'objectifs', proposeSlug('Objectifs', []));
-check('accents and symbols', 'eclairage-support', proposeSlug('Éclairage + Support', []));
-check('eszett', 'grosse', proposeSlug('Größe', []));
-check('italian and spanish', 'perche-nino-citta', proposeSlug('Perché Niño Città', []));
-check('taken', 'camera-2', proposeSlug('Caméra', ['camera']));
-check('taken twice', 'camera-3', proposeSlug('Caméra', ['camera', 'camera-2']));
-check('reserved', 'collections-2', proposeSlug('Collections', []));
-check('blank', 'item', proposeSlug('   ', []));
-$long = proposeSlug(str_repeat('abcd ', 60), []);
-check('long name capped', true, strlen($long) <= 100 && substr($long, -1) !== '-');
-$longTaken = proposeSlug(str_repeat('abcd ', 60), [$long]);
-check('long name with suffix still capped', true, strlen($longTaken) <= 100 && substr($longTaken, -2) === '-2');
+// Slugs are free text: an empty slug is the title itself, trimmed and otherwise untouched
+check('slug from title is the title', 'Appareils photo / Caméras', translationSlugFromTitle('Appareils photo / Caméras'));
+check('slug from title trimmed', 'Größe + Ü', translationSlugFromTitle("  Größe + Ü \t\n"));
+check('slug from title keeps case and inner spaces', 'Collections  API', translationSlugFromTitle('Collections  API'));
+check('slug from blank title', null, translationSlugFromTitle(" \t "));
+check('slug from empty title', null, translationSlugFromTitle(''));
+
+// English slugs to fill before an export: only parents whose slug is empty, copied from the name
+check('missing english slugs', [2 => 'Lamp', 3 => 'Stand', 5 => 'Cable'], translationMissingEnglishSlugs([
+    ['id' => 1, 'name' => 'Lens', 'slug' => 'Lens'],
+    ['id' => 2, 'name' => ' Lamp ', 'slug' => ''],
+    ['id' => 3, 'name' => 'Stand', 'slug' => '   '],
+    ['id' => 4, 'name' => '  ', 'slug' => ''],
+    ['id' => 5, 'name' => 'Cable'],
+    ['id' => 6, 'name' => 'Other name', 'slug' => 'kept as it is'],
+]));
+check('missing english slugs none', [], translationMissingEnglishSlugs([['id' => 1, 'name' => 'Lens', 'slug' => 'lens']]));
+check('missing english slugs empty list', [], translationMissingEnglishSlugs([]));
 // Save-warning lines: one line per problem kind, upper-case codes, nothing when all is ok
 check('warning lines none', [], translationWarningLines([]));
 check('warning lines missing', ['Missing translation for FR, DE'], translationWarningLines(['fr' => 'missing', 'de' => 'missing']));

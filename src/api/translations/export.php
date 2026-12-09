@@ -144,6 +144,33 @@ if ($onlyInactive) {
 // A workbook with a header only would look like a successful export
 if (!$parents) finish(false, ["code" => "NOT-FOUND", "message" => "Nothing to export"]);
 
+// Every exported row carries an English slug: an empty one (an entry created since the slugs were
+// added) is copied from the name now and frozen from then on. Same scope as the export, one
+// transaction with one audit entry listing the slugs filled
+if (translationMissingEnglishSlugs($parents)) {
+    try {
+        $DBLIB->startTransaction();
+        $filled = translationFillEnglishSlugs($entityName, $parents, $instanceId, $includeShared);
+        if ($filled) {
+            $auditData = json_encode(['filled' => array_map(fn($id, $slug) => ['id' => $id, 'slug' => $slug], array_keys($filled), array_values($filled))]);
+            if ($auditData === false) throw new RuntimeException('Filled slugs could not be recorded: ' . json_last_error_msg());
+            $bCMS->auditLog("TRANSLATIONS-EXPORT-SLUGS", $entity['parentTable'], $auditData, $AUTH->data['users_userid']);
+        }
+        if (!$DBLIB->commit()) throw new RuntimeException('Commit failed');
+    } catch (\Throwable $error) {
+        // MysqliDb keeps the failed query's builder state: no $DBLIB call except the rollback
+        try {
+            $DBLIB->rollback();
+        } catch (\Throwable $ignored) {
+        }
+        error_log('Translations export slug fill rolled back: ' . $error->getMessage());
+        finish(false, ["code" => "DATABASE-ERROR", "message" => "The English slugs could not be filled in: try again, and report it if it happens again"]);
+    }
+    foreach ($parents as $i => $parent) {
+        if (isset($filled[$parent['id']])) $parents[$i]['slug'] = $filled[$parent['id']];
+    }
+}
+
 $rowsByParent = translationRows($entityName, array_column($parents, 'id'));
 $spreadsheet = buildTranslationWorkbook($entityName, $parents, $rowsByParent, $languages, $exportedAt);
 
@@ -159,7 +186,7 @@ exit;
 /** @OA\Post(
  *     path="/translations/export.php",
  *     summary="Export Translations",
- *     description="Exports catalogue names (and asset type descriptions) as an .xlsx workbook for translation. With dryRun=1 returns JSON counts instead of a file. Except in mode tags, only asset types with at least one asset (not deleted, no end date in the past; for a shared type the assets of any business count) are exported, and only the categories and groups that hold them, unless includeInactive=1.",
+ *     description="Exports catalogue names, English slugs (and asset type descriptions) as an .xlsx workbook for translation. With dryRun=1 returns JSON counts instead of a file. Except in mode tags, only asset types with at least one asset (not deleted, no end date in the past; for a shared type the assets of any business count) are exported, and only the categories and groups that hold them, unless includeInactive=1. An exported row whose English slug is empty first gets the slug copied from its name (stored, audited as TRANSLATIONS-EXPORT-SLUGS; not with dryRun). Slugs are free text: the public site turns them into URLs.",
  *     operationId="exportTranslations",
  *     tags={"translations"},
  *     @OA\Response(

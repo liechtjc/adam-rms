@@ -5,10 +5,20 @@
 require_once __DIR__ . '/translationEntities.php';
 
 /**
- * Public list items for one entity. Each item has id, name, the parent reference (groupId for
- * categories, categoryId for asset types), the raw English description (asset types only) and
- * translations: an object keyed by language code, holding only configured languages that have a
- * stored row. Internal fields (instances_id, hashes) are never returned.
+ * The slug the catalogue returns: the stored one, or the name (trimmed) when none is stored. Slugs
+ * are free text; the public site turns them into URLs and resolves duplicates.
+ */
+function translationCatalogSlug(?string $stored, string $name): string {
+    return trim((string)$stored) !== '' ? (string)$stored : trim($name);
+}
+
+/**
+ * Public list items for one entity. Each item has id, name, slug (the stored English slug, else
+ * the name), the parent reference (groupId for categories, categoryId for asset types), the raw
+ * English description (asset types only) and translations: an object keyed by language code,
+ * holding only configured languages that have a stored row, each with name, slug (stored, else the
+ * translated name) and (asset types) description. Internal fields (instances_id, hashes) are never
+ * returned.
  *
  * @param array $parents normalised rows from translationParents()
  * @param array $rowsByParent translationRows() result, [parentId][language]
@@ -21,14 +31,15 @@ function translationCatalogShape(array $parents, array $rowsByParent, array $lan
     $codes = array_column($languages, 'code');
     $items = [];
     foreach ($parents as $parent) {
-        $item = ['id' => $parent['id'], 'name' => $parent['name']];
+        $item = ['id' => $parent['id'], 'name' => $parent['name'], 'slug' => translationCatalogSlug($parent['slug'] ?? null, (string)$parent['name'])];
         if ($refKey !== null) $item[$refKey] = $parent['parentId'];
         if ($e['hasDescription']) $item['description'] = (string)($parent['description'] ?? '');
         $translations = [];
         foreach ($codes as $code) {
             $row = $rowsByParent[$parent['id']][$code] ?? null;
             if ($row === null) continue;
-            $translation = ['name' => (string)$row["{$t}_name"], 'slug' => (string)($row["{$t}_slug"] ?? '')];
+            $name = (string)$row["{$t}_name"];
+            $translation = ['name' => $name, 'slug' => translationCatalogSlug($row["{$t}_slug"] ?? null, $name)];
             if ($e['hasDescription']) $translation['description'] = (string)($row["{$t}_description"] ?? '');
             $translations[$code] = $translation;
         }

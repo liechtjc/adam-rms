@@ -4,7 +4,8 @@
  * queries in translationStore.php are written once and driven by these definitions.
  *
  * Keys: parentTable, parentIdColumn, nameColumn, nameMax (the column's length, for English names
- * written by the import), deletedColumn (null when the table has no soft delete: asset types),
+ * written by the import), slugColumn (the English slug, free text, as long as the name column, so
+ * nameMax is its limit too), deletedColumn (null when the table has no soft delete: asset types),
  * transTable, editPermission (instance permission needed to edit),
  * hasDescription, descriptionColumn (null without one), scopeColumn (owner instance, NULL
  * for shared rows), parentRefColumn (column pointing at the parent level, null for groups),
@@ -20,6 +21,7 @@ function translationEntity(string $entity): array {
             'parentIdColumn' => 'assetTypes_id',
             'nameColumn' => 'assetTypes_name',
             'nameMax' => 500,
+            'slugColumn' => 'assetTypes_slug',
             'deletedColumn' => null,
             'transTable' => 'assetTypesTranslations',
             'editPermission' => 'ASSETS:ASSET_TYPES:EDIT',
@@ -35,6 +37,7 @@ function translationEntity(string $entity): array {
             'parentIdColumn' => 'assetCategories_id',
             'nameColumn' => 'assetCategories_name',
             'nameMax' => 200,
+            'slugColumn' => 'assetCategories_slug',
             'deletedColumn' => 'assetCategories_deleted',
             'transTable' => 'assetCategoriesTranslations',
             'editPermission' => 'ASSETS:ASSET_CATEGORIES:EDIT',
@@ -50,6 +53,7 @@ function translationEntity(string $entity): array {
             'parentIdColumn' => 'assetCategoriesGroups_id',
             'nameColumn' => 'assetCategoriesGroups_name',
             'nameMax' => 200,
+            'slugColumn' => 'assetCategoriesGroups_slug',
             'deletedColumn' => 'assetCategoriesGroups_deleted',
             'transTable' => 'assetCategoriesGroupsTranslations',
             'editPermission' => 'ASSETS:ASSET_CATEGORIES:EDIT',

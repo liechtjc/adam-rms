@@ -109,6 +109,7 @@
                             <div class="col-12 col-lg-6">
                                 <h5>Import {{ label|lower }}</h5>
                                 <p class="text-muted">Choose the translated spreadsheet (.xlsx, up to 2 MB), preview what would change, then apply it. Nothing is saved until you apply, and an import with any error saves nothing.</p>
+                                <p class="text-muted">A slug is free text that the website turns into the page address. A new translation with an empty slug takes its name as its slug; once set, a slug changes only when you change it in the spreadsheet, and the old page address then stops working.</p>
                                 <div class="form-group">
                                     <label>Spreadsheet</label>
                                     <input type="file" class="form-control-file tr-file" accept=".xlsx">
@@ -128,8 +129,8 @@
                                 <div class="form-group form-check">
                                     <input type="checkbox" class="form-check-input tr-update-english" id="tr-{{ entity }}-update-english" value="1">
                                     <label class="form-check-label" for="tr-{{ entity }}-update-english">Update the English text from the sheet</label>
-                                    <small class="form-text text-danger"><i class="fas fa-exclamation-triangle"></i> Destructive: overwrites the English name and description in AdamRMS. Shared asset types, categories and groups affect all businesses.</small>
-                                    <small class="form-text text-muted">English cells that differ from AdamRMS (ignoring spaces at the ends and line endings) replace the stored text. An empty name is refused; an empty description cell keeps the stored description. The English columns are locked in the exported file: to edit them, unprotect the sheet (there is no password; Excel: Review &gt; Unprotect Sheet, LibreOffice: Tools &gt; Protect Sheet). Changes made in AdamRMS after the export are not detected: check the old text of each English change in the preview. Translations in the same file stay up to date only if they were before; other languages become out of date.</small>
+                                    <small class="form-text text-danger"><i class="fas fa-exclamation-triangle"></i> Destructive: overwrites the English name, slug and description in AdamRMS. Shared asset types, categories and groups affect all businesses.</small>
+                                    <small class="form-text text-muted">English cells that differ from AdamRMS (ignoring spaces at the ends and line endings) replace the stored text. An empty name is refused; an empty slug or description cell keeps the stored one. A changed English slug changes the page address on the website. The English columns are locked in the exported file: to edit them, unprotect the sheet (there is no password; Excel: Review &gt; Unprotect Sheet, LibreOffice: Tools &gt; Protect Sheet). Changes made in AdamRMS after the export are not detected: check the old text of each English change in the preview. Translations in the same file stay up to date only if they were before; other languages become out of date.</small>
                                 </div>
                                 <button type="button" class="btn btn-default tr-preview"><i class="fas fa-search"></i> Preview</button>
                                 <button type="button" class="btn btn-success tr-apply" disabled><i class="fas fa-check"></i> Apply import</button>

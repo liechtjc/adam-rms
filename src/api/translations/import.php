@@ -48,10 +48,11 @@ if ($read['errors']) {
     finish(false, ["code" => "FILE-ERROR", "message" => implode("\n", $errors), "errors" => $errors]);
 }
 
-// One import at a time: planning checks slug uniqueness (no unique index), so planning and apply
-// run under a MySQL named lock. It is session level, so a rollback does not release it. Acquired
-// and released with plain queries on the connection (no query builder state involved), so it
-// still works after a failed query. The shutdown function is a safety net for fatal errors.
+// One import at a time: planning compares the file with the stored rows (export time, English
+// text), so planning and apply run under a MySQL named lock. It is session level, so a rollback
+// does not release it. Acquired and released with plain queries on the connection (no query
+// builder state involved), so it still works after a failed query. The shutdown function is a
+// safety net for fatal errors.
 const TRANSLATIONS_IMPORT_LOCK = 'adamrms-translations-import';
 $lockHeld = false;
 $releaseLock = function () use (&$lockHeld, $DBLIB) {
@@ -79,7 +80,7 @@ $instanceId = (int)$AUTH->data['instance']['instances_id'];
 $parentsById = array_column(translationParents($entityName, $instanceId, $includeShared), null, 'id');
 $scopedIds = array_values(array_filter(array_column($read['rows'], 'id'), fn($id) => isset($parentsById[$id])));
 $existing = $scopedIds ? translationRows($entityName, $scopedIds) : [];
-$plan = translationImportPlan($entityName, $read['rows'], $parentsById, $existing, $languages, 'translationTakenSlugs', [
+$plan = translationImportPlan($entityName, $read['rows'], $parentsById, $existing, $languages, [
     'exportedAt' => $read['exportedAt'],
     'acceptEnglishNames' => $acceptEnglishNames,
     'updateEnglish' => $updateEnglish,
@@ -148,7 +149,7 @@ $done(true, null, $response);
 /** @OA\Post(
  *     path="/translations/import.php",
  *     summary="Import Translations",
- *     description="Imports catalogue translations from an .xlsx workbook made by the export. mode=preview checks the file and lists what would change without writing anything; mode=apply checks it again and, only when there is no error at all, writes every change in one transaction. Empty cells never remove a stored translation. A translation changed after the file was exported is reported as an error instead of being overwritten (files without an export time are not checked). With updateEnglish=1 the English name (and asset type description) cells that differ from AdamRMS overwrite the English text too, in the same transaction, each change audited as TRANSLATIONS-IMPORT-ENGLISH.",
+ *     description="Imports catalogue translations from an .xlsx workbook made by the export. mode=preview checks the file and lists what would change without writing anything; mode=apply checks it again and, only when there is no error at all, writes every change in one transaction. Empty cells never remove a stored translation. Slugs are free text (no format or uniqueness check; the public site turns them into URLs): a new translation with an empty slug cell takes its name as its slug, and a stored slug changes only when the sheet holds a different one. A translation changed after the file was exported is reported as an error instead of being overwritten (files without an export time are not checked). With updateEnglish=1 the English name, slug (and asset type description) cells that differ from AdamRMS overwrite the English text too, in the same transaction, each change audited as TRANSLATIONS-IMPORT-ENGLISH.",
  *     operationId="importTranslations",
  *     tags={"translations"},
  *     @OA\Response(
@@ -163,7 +164,7 @@ $done(true, null, $response);
  *     @OA\Parameter(name="mode", in="query", description="preview or apply", required="true", @OA\Schema(type="string")),
  *     @OA\Parameter(name="includeShared", in="query", description="1 to include shared rows; needs the server permission ASSETS:EDIT:ANY_ASSET_TYPE", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="acceptEnglishNames", in="query", description="1 to import a name equal to the English one as a translation; by default such a name alone, on a language not yet translated, is skipped as an untouched pre-fill", required="false", @OA\Schema(type="integer")),
- *     @OA\Parameter(name="updateEnglish", in="query", description="1 to also overwrite the English name and description with the sheet's English cells where they differ (trimmed, CRLF as LF). Destructive: shared entries change for all businesses (needs ASSETS:EDIT:ANY_ASSET_TYPE). An empty name and a description over 2,000 characters are errors; an empty description cell keeps the stored one. The summary then also counts englishChanges and warnings. Not checked against changes made since the export: compare the old texts in the preview", required="false", @OA\Schema(type="integer")),
+ *     @OA\Parameter(name="updateEnglish", in="query", description="1 to also overwrite the English name, slug and description with the sheet's English cells where they differ (trimmed, CRLF as LF). Destructive: shared entries change for all businesses (needs ASSETS:EDIT:ANY_ASSET_TYPE), and a changed slug changes the page address on the public site. An empty name, a name or slug longer than the name column and a description over 2,000 characters are errors; an empty slug or description cell keeps the stored one; a file without the English slug column leaves the slugs alone. The summary then also counts englishChanges and warnings. Not checked against changes made since the export: compare the old texts in the preview", required="false", @OA\Schema(type="integer")),
  *     @OA\Parameter(name="sheet", in="query", description="The .xlsx file (multipart upload, at most 2 MB and 2,000 rows)", required="true", @OA\Schema(type="file")),
  * )
  */

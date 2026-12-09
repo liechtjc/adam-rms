@@ -47,12 +47,12 @@ $r = translationReadWorkbook(save($typeBook()), 'assetTypes', $codes);
 check('valid no errors', [], $r['errors']);
 check('valid rows', [
     ['row' => 2, 'id' => 7, 'langs' => [
-        'fr' => ['name' => 'Lens', 'slug' => '', 'description' => ''],
-        'de' => ['name' => 'Lens', 'slug' => '', 'description' => ''],
+        'fr' => ['name' => 'Lens', 'slug' => 'Lens', 'description' => ''],
+        'de' => ['name' => 'Lens', 'slug' => 'Lens', 'description' => ''],
     ]],
     ['row' => 3, 'id' => 9, 'langs' => [
         'fr' => ['name' => 'Câble é', 'slug' => 'cable', 'description' => '- élément'],
-        'de' => ['name' => 'Cable', 'slug' => '', 'description' => ''],
+        'de' => ['name' => 'Cable', 'slug' => 'Cable', 'description' => ''],
     ]],
 ], $r['rows']);
 
@@ -60,7 +60,7 @@ check('valid rows', [
 $catBook = buildTranslationWorkbook('assetCategories', [['id' => 4, 'name' => 'Light', 'instances_id' => 1, 'parentId' => 2]], [], [$fr]);
 $r = translationReadWorkbook(save($catBook), 'assetCategories', $codes);
 check('categories no errors', [], $r['errors']);
-check('categories rows', [['row' => 2, 'id' => 4, 'langs' => ['fr' => ['name' => 'Light', 'slug' => '', 'description' => '']]]], $r['rows']);
+check('categories rows', [['row' => 2, 'id' => 4, 'langs' => ['fr' => ['name' => 'Light', 'slug' => 'Light', 'description' => '']]]], $r['rows']);
 
 // A language group absent from the sheet is not read
 $r = translationReadWorkbook(save(buildTranslationWorkbook('assetTypes', $typeParents, $typeRows, [$de])), 'assetTypes', $codes);
@@ -372,7 +372,7 @@ check('new lines', [[2, 'fr', 'new'], [2, 'de', 'skipped']], $types($p));
 check('new writes', [
     ['parentId' => 7, 'language' => 'fr', 'clean' => ['name' => 'Objectif 50 mm', 'slug' => 'Objectif 50 mm'], 'sourceHash' => $hash7],
 ], $p['writes']);
-check('prefill message', 'Row 2, DE: name is the English name with no slug or description: not imported', $p['lines'][1]['message']);
+check('prefill message', 'Row 2, DE: name and slug are the pre-filled English name: not imported', $p['lines'][1]['message']);
 check('new summary', $summary(1, 0, 0, 1, 0, 0), $p['summary']);
 // A new row without a name is stored with the English name, and takes it as its slug
 $p = $plan([$row(2, 7, ['de' => ['description' => "## Description\nEin Text"]])]);
@@ -387,6 +387,12 @@ check('existing row keeps its slug', [['parentId' => 9, 'language' => 'fr', 'cle
 $p = $plan([$row(2, 7, ['fr' => ['name' => '  Lens '], 'de' => ['name' => 'Lens']])]);
 check('prefill trimmed', [[2, 'fr', 'skipped'], [2, 'de', 'skipped']], $types($p));
 check('prefill no writes', [], $p['writes']);
+// The export also pre-fills the slug with the name: name and slug both equal to the English name is still untouched
+$p = $plan([$row(2, 7, ['fr' => ['name' => 'Lens', 'slug' => 'Lens'], 'de' => ['name' => ' Lens ', 'slug' => 'lens ']])]);
+check('prefill with copied slug lines', [[2, 'fr', 'skipped'], [2, 'de', 'new']], $types($p));
+check('prefill with copied slug writes only the typed one', [['parentId' => 7, 'language' => 'de', 'clean' => ['name' => 'Lens', 'slug' => 'lens'], 'sourceHash' => $hash7]], $p['writes']);
+$p = $plan([$row(2, 7, ['fr' => ['name' => ' Lens ', 'slug' => 'Lens']])]);
+check('prefill with copied slug trimmed', [[2, 'fr', 'skipped']], $types($p));
 // ... unless names equal to English are accepted explicitly: then it is a translation like any other
 $p = translationImportPlan('assetTypes', [$row(2, 7, ['fr' => ['name' => ' Lens'], 'de' => ['name' => 'Linse']])], $parentsById, $existing, $codes, ['acceptEnglishNames' => true]);
 check('accept english names lines', [[2, 'fr', 'new'], [2, 'de', 'new']], $types($p));
@@ -396,6 +402,8 @@ check('accept english names writes', [
 ], $p['writes']);
 $p = translationImportPlan('assetTypes', [$row(2, 7, ['fr' => ['name' => 'Lens']])], $parentsById, $existing, $codes, ['acceptEnglishNames' => false]);
 check('accept english names off', [[2, 'fr', 'skipped']], $types($p));
+$p = translationImportPlan('assetTypes', [$row(2, 7, ['fr' => ['name' => 'Lens', 'slug' => 'Lens']])], $parentsById, $existing, $codes, ['acceptEnglishNames' => true]);
+check('accept english names with copied slug', [['parentId' => 7, 'language' => 'fr', 'clean' => ['name' => 'Lens', 'slug' => 'Lens'], 'sourceHash' => $hash7]], $p['writes']);
 // English name with a slug, or with a description, is written
 $p = $plan([$row(2, 7, ['fr' => ['name' => 'Lens', 'slug' => 'lens-fr'], 'de' => ['name' => 'Lens', 'description' => 'Ein Text']])]);
 check('english name + slug/description lines', [[2, 'fr', 'new'], [2, 'de', 'new']], $types($p));

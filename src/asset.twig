@@ -228,20 +228,20 @@
                                             {% set earliestStart = false %}
                                             {% set latestEnd = false %}
                                             {% for thisasset in assets %}
-                                            {% for assignment in thisasset.assignments %}
+                                            {% for assignment in thisasset.assignments|filter(a => a.blocked_start) %}
                                             {
                                                 title          : '{{ thisasset.assets_tag|aTag }}{% if USERDATA['instance']['calendarSettings'].showProjectStatus %} [{{ assignment.projectsStatuses_name|escape("js") }}]{% endif %} {{ assignment.projects_name }}',
-                                                start          : Date.parse("{{ assignment.projects_dates_deliver_start|date("c") }}"),
-                                                end            : Date.parse("{{ assignment.projects_dates_deliver_end|date("c") }}"),
+                                                start          : Date.parse("{{ assignment.blocked_start|date("c") }}"),
+                                                end            : Date.parse("{{ assignment.blocked_end|date("c") }}"),
                                                 url            : '{{CONFIG.ROOTURL}}/project/?id={{ assignment.projects_id }}',
                                                 backgroundColor: '{{ assignment.projectsStatuses_backgroundColour }}',
                                                 textColor    : '{{ assignment.projectsStatuses_foregroundColour }}'
                                             },
-                                            {% if earliestStart > assignment.projects_dates_deliver_start|date("c") or earliestStart == false %}
-                                            {% set earliestStart = assignment.projects_dates_deliver_start|date("c") %}
+                                            {% if earliestStart > assignment.blocked_start|date("c") or earliestStart == false %}
+                                            {% set earliestStart = assignment.blocked_start|date("c") %}
                                             {% endif %}
-                                            {% if latestEnd < assignment.projects_dates_deliver_end|date("c") or latestEnd == false %}
-                                            {% set latestEnd = assignment.projects_dates_deliver_end|date("c") %}
+                                            {% if latestEnd < assignment.blocked_end|date("c") or latestEnd == false %}
+                                            {% set latestEnd = assignment.blocked_end|date("c") %}
                                             {% endif %}
                                             {% endfor %}
                                             {% endfor %}
@@ -997,20 +997,20 @@
                                             {% set earliestStart = false %}
                                             {% set latestEnd = false %}
                                             {% for thisasset in assets %}
-                                                {% for assignment in thisasset.assignments %}
+                                                {% for assignment in thisasset.assignments|filter(a => a.blocked_start) %}
                                                 {
                                                     title          : '{% if USERDATA['instance']['calendarSettings'].showProjectStatus %}[{{ assignment.projectsStatuses_name }}] {% endif %}{{ assignment.projects_name }}',
-                                                    start          : Date.parse("{{ assignment.projects_dates_deliver_start|date("c") }}"),
-                                                    end            : Date.parse("{{ assignment.projects_dates_deliver_end|date("c") }}"),
+                                                    start          : Date.parse("{{ assignment.blocked_start|date("c") }}"),
+                                                    end            : Date.parse("{{ assignment.blocked_end|date("c") }}"),
                                                     url            : '{{CONFIG.ROOTURL}}/project/?id={{ assignment.projects_id }}',
                                                     backgroundColor: '{{ assignment.projectsStatuses_backgroundColour }}',
                                                     textColor    : '{{ assignment.projectsStatuses_foregroundColour }}'
                                                 },
-                                                {% if earliestStart > assignment.projects_dates_deliver_start|date("c") or earliestStart == false %}
-                                                    {% set earliestStart = assignment.projects_dates_deliver_start|date("c") %}
+                                                {% if earliestStart > assignment.blocked_start|date("c") or earliestStart == false %}
+                                                    {% set earliestStart = assignment.blocked_start|date("c") %}
                                                 {% endif %}
-                                                {% if latestEnd < assignment.projects_dates_deliver_end|date("c") or latestEnd == false %}
-                                                    {% set latestEnd = assignment.projects_dates_deliver_end|date("c") %}
+                                                {% if latestEnd < assignment.blocked_end|date("c") or latestEnd == false %}
+                                                    {% set latestEnd = assignment.blocked_end|date("c") %}
                                                 {% endif %}
                                                 {% endfor %}
                                             {% endfor %}

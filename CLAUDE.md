@@ -71,6 +71,7 @@ Tests are plain PHP scripts in `tests/` (no test framework). Each prints `OK`, o
 
 ```bash
 docker exec adam-rms_devcontainer-app-1 php /workspace/tests/projectBoard_test.php
+docker exec adam-rms_devcontainer-app-1 php /workspace/tests/blockedPeriod_test.php
 docker exec adam-rms_devcontainer-app-1 php /workspace/tests/maintenanceBoard_test.php
 docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationRules_test.php
 docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationTags_test.php
@@ -82,8 +83,8 @@ docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationCatalog_
 docker exec adam-rms_devcontainer-app-1 php /workspace/tests/translationActive_test.php
 ```
 
-- Nothing runs them automatically: run them after changing the code they cover (`src/common/libs/bCMS/projectBoard.php`, `maintenanceBoard.php`, `assetDescription.php`, `translation*.php`)
-- They cover the dashboard list rules and the translation rule libraries (rules, tags, description format, sheet validation, workbook, import planner, catalogue shaping, active entries), not templates, database queries or JavaScript; the translation endpoints, page and JavaScript are checked manually on stage
+- Nothing runs them automatically: run them after changing the code they cover (`src/common/libs/bCMS/projectBoard.php`, `maintenanceBoard.php`, `blockedPeriod.php`, `assetDescription.php`, `translation*.php`)
+- They cover the dashboard list rules, the equipment blocked period and the translation rule libraries (rules, tags, description format, sheet validation, workbook, import planner, catalogue shaping, active entries), not templates, database queries or JavaScript; the translation endpoints, page and JavaScript are checked manually on stage
 - For new logic, write the failing test first, and keep the rules in functions that need no database
 
 ## Critical Patterns
@@ -97,6 +98,12 @@ $DBLIB->where("instances_id", $AUTH->data['instance']['instances_id']);
 ```php
 $DBLIB->where("table_deleted", 0);
 ```
+
+### Blocked Period (availability and clashes)
+Despite the column names, `projects_dates_use_*` is pick-up/return and `projects_dates_deliver_*` is the shoot ("Dates assets in use"). Equipment is blocked from the earlier of pick-up and shoot start to the later of return and shoot end (missing dates ignored; no start or no end blocks nothing; touching periods clash).
+- Every availability or clash check uses `blockedPeriod()` / `clashingBookings()` (`src/common/libs/bCMS/blockedPeriod.php`), with the bookings read by `blockedPeriodStore.php`. Never compare one date pair in SQL. The separate `adam-mcp` server applies the same rule.
+- A date change is refused only for clashes it creates, and a status change is checked only when it locks released assets again, so bookings that already overlap can still be edited.
+- Prices and rental duration still use the shoot dates only. Equipment not yet returned after the period ends counts as free.
 
 ### Asset Statuses (Dispatch Board)
 The project's instance owns the status set (`assetsAssignmentsStatus`, scoped by `instances_id`): every assignment in a project, including hired-in assets from other instances, uses the project instance's statuses. Validate a status against `$AUTH->data['instance']['instances_id']`, not the asset's instance.

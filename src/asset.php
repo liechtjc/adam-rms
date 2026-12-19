@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/common/headSecure.php';
+require_once __DIR__ . '/common/libs/bCMS/blockedPeriod.php';
 
 // Assets can be from another instance
 if (isset($_GET['instance']) and in_array($_GET['instance'], $AUTH->data['instance_ids']) and $_GET['instance'] != $AUTH->data['instance']['instances_id']) {
@@ -54,7 +55,13 @@ foreach ($assets as $asset) {
     $DBLIB->join("projects", "assetsAssignments.projects_id=projects.projects_id", "LEFT");
     $DBLIB->join("projectsStatuses", "projects.projectsStatuses_id=projectsStatuses.projectsStatuses_id", "LEFT");
     $DBLIB->where("projects.projects_deleted", 0);
-    $asset['assignments'] = $DBLIB->get("assetsAssignments", null, ["assetsAssignments.projects_id", "projects.projects_name", "projects_dates_deliver_start", "projects_dates_deliver_end", "assetsAssignments.assetsAssignmentsStatus_id", "projectsStatuses.projectsStatuses_name", "projectsStatuses.projectsStatuses_foregroundColour", "projectsStatuses.projectsStatuses_backgroundColour"]);
+    $asset['assignments'] = $DBLIB->get("assetsAssignments", null, ["assetsAssignments.projects_id", "projects.projects_name", "projects_dates_use_start", "projects_dates_use_end", "projects_dates_deliver_start", "projects_dates_deliver_end", "assetsAssignments.assetsAssignmentsStatus_id", "projectsStatuses.projectsStatuses_name", "projectsStatuses.projectsStatuses_foregroundColour", "projectsStatuses.projectsStatuses_backgroundColour"]);
+    //The calendars show when the asset is away, not just the shoot
+    foreach ($asset['assignments'] as $key => $assignment) {
+        $period = blockedPeriod($assignment);
+        $asset['assignments'][$key]['blocked_start'] = $period ? date("Y-m-d H:i:s", $period['start']) : null;
+        $asset['assignments'][$key]['blocked_end'] = $period ? date("Y-m-d H:i:s", $period['end']) : null;
+    }
 
     //Files
     $asset['files'] = $bCMS->s3List(4, $asset['assets_id']);

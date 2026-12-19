@@ -1,16 +1,26 @@
 <?php
 require_once __DIR__ . '/../apiHeadSecure.php';
+require_once __DIR__ . '/../../common/libs/bCMS/blockedPeriodStore.php';
 
 if (!$AUTH->instancePermissionCheck("PROJECTS:EDIT:DATES") or !isset($_POST['projects_id'])) die("404");
+
+$newDates = ["projects_dates_use_start" => date ("Y-m-d H:i:s", strtotime($_POST['projects_dates_use_start'])), "projects_dates_use_end" => date ("Y-m-d H:i:s", strtotime($_POST['projects_dates_use_end']))];
 
 $DBLIB->where("projects.instances_id", $AUTH->data['instance']['instances_id']);
 $DBLIB->where("projects.projects_deleted", 0);
 $DBLIB->where("projects.projects_id", $_POST['projects_id']);
-$project = $DBLIB->update("projects", ["projects.projects_dates_use_start" => date ("Y-m-d H:i:s", strtotime($_POST['projects_dates_use_start'])), "projects.projects_dates_use_end" => date ("Y-m-d H:i:s", strtotime($_POST['projects_dates_use_end']))]);
+$project = $DBLIB->getone("projects", ["projects_id","projects_dates_use_start","projects_dates_use_end","projects_dates_deliver_start","projects_dates_deliver_end"]);
 if (!$project) finish(false);
 
+//Pick-up and return block equipment too, so look for clashes the new dates would create
+$unavailableAssets = projectAssetClashes($project['projects_id'], blockedPeriod(array_merge($project, $newDates)), blockedPeriod($project));
+if (count($unavailableAssets) > 0) finish(true, null, ["changed" => false, "assets" => $unavailableAssets]);
+
+$DBLIB->where("projects.projects_id", $project['projects_id']);
+if (!$DBLIB->update("projects", $newDates)) finish(false);
+
 $bCMS->auditLog("CHANGE-DATE", "projects", "Set the start date to ". date ("D jS M Y h:i:sa", strtotime($_POST['projects_dates_use_start'])) . "\nSet the end date to ". date ("D jS M Y h:i:sa", strtotime($_POST['projects_dates_use_end'])), $AUTH->data['users_userid'],null, $_POST['projects_id']);
-finish(true);
+finish(true, null, ["changed" => true]);
 
 /** @OA\Post(
  *     path="/projects/changeProjectDates.php", 

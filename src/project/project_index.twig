@@ -1204,9 +1204,7 @@
                 {% endif %}
             });
             $('#datePickerInput').on('apply.daterangepicker', function(ev, picker) {
-                ajaxcall("projects/changeProjectDates.php", {"projects_id": "{{ project.projects_id }}","projects_dates_use_start":picker.startDate.format('DD MMM YYYY hh:mm A'),"projects_dates_use_end":picker.endDate.format('DD MMM YYYY hh:mm A')}, function (data) {
-                    location.reload();
-                });
+                changeDates("projects/changeProjectDates.php", {"projects_id": "{{ project.projects_id }}","projects_dates_use_start":picker.startDate.format('DD MMM YYYY hh:mm A'),"projects_dates_use_end":picker.endDate.format('DD MMM YYYY hh:mm A')});
             });
             $('#datePickerInputDeliver').daterangepicker({
                 timePicker: true,
@@ -1222,7 +1220,11 @@
             {% endif %}
             });
             function changeProjectDeliverDates(start, end) {
-                ajaxcall("projects/changeProjectDeliverDates.php", {"projects_id": "{{ project.projects_id }}","projects_dates_deliver_start":start,"projects_dates_deliver_end":end}, function (data) {
+                changeDates("projects/changeProjectDeliverDates.php", {"projects_id": "{{ project.projects_id }}","projects_dates_deliver_start":start,"projects_dates_deliver_end":end});
+            }
+            //Both pairs of dates block equipment, so either change can be refused because of a clash
+            function changeDates(url, newDates) {
+                ajaxcall(url, newDates, function (data) {
                     if (data.response.changed) {
                         location.reload();
                     } else {
@@ -1253,7 +1255,7 @@
                                     ajaxcall("projects/assets/unassign.php", {
                                         "assetsAssignments": toRemove
                                     }, function (data) {
-                                        changeProjectDeliverDates(start, end);
+                                        changeDates(url, newDates);
                                     });
                                     {% else %}
                                     bootbox.alert("Sorry - you don't have permission to remove these assets");
@@ -1804,7 +1806,13 @@
                     "projects_id": "{{ project.projects_id }}",
                     "follow": "true",
                 }, function (data) {
-                    window.location.reload();
+                    if (data.response && data.response.changed === false) {
+                        var message = "This project can't follow its parent's status because assets assigned to it have been assigned to other projects that clash.<br/><br/><table class='table table-bordered'><tr><th>Tag</th><th>Name</th><th>Project Clashing</th></tr>";
+                        $.each(data.response.assets, function( index, value ) {
+                            message += "<tr><td>" + value['assets_tag'] + "</td><td>" + value['assetTypes_name'] + "</td><td>" + value['projects_name'] + "</td></tr>";
+                        });
+                        bootbox.alert(message + "</table>");
+                    } else window.location.reload();
                 });
             });
             $("#stopFollowParent").click(function () {

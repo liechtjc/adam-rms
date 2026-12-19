@@ -10,6 +10,7 @@
  */
 
 require_once __DIR__ . '/../apiHeadSecure.php';
+require_once __DIR__ . '/../../common/libs/bCMS/blockedPeriodStore.php';
 
 if (!$AUTH->instancePermissionCheck("PROJECTS:CREATE") or !isset($_POST['projects_id']) or !isset($_POST['follow'])) finish(false);
 
@@ -21,7 +22,7 @@ if ($_POST['follow'] === 'true') {
     $DBLIB->where("projects.projects_deleted", 0);
     $DBLIB->where("projects.projects_id", $_POST['projects_id']);
     $DBLIB->where("projects.projects_parent_project_id", NULL, 'IS NOT');
-    $project = $DBLIB->getone("projects", ["projects_parent_project_id"]);
+    $project = $DBLIB->getone("projects", ["projects_id", "projects_parent_project_id", "projectsStatuses_id", "projects_dates_use_start", "projects_dates_use_end", "projects_dates_deliver_start", "projects_dates_deliver_end"]);
     if (!$project) finish(false);
 
     //get parent project status
@@ -30,6 +31,14 @@ if ($_POST['follow'] === 'true') {
     $DBLIB->where("projects.projects_id", $project['projects_parent_project_id']);
     $parentProject = $DBLIB->getone("projects", ["projectsStatuses_id"]);
     if (!$parentProject) finish(false);
+
+    //Taking the parent's status can lock down released assets, which must not clash
+    $DBLIB->where("instances_id", $AUTH->data['instance']['instances_id']);
+    $statuses = array_column($DBLIB->get("projectsStatuses", null, ["projectsStatuses_id", "projectsStatuses_assetsReleased"]), "projectsStatuses_assetsReleased", "projectsStatuses_id");
+    if (($statuses[$parentProject['projectsStatuses_id']] ?? null) == 0 and ($statuses[$project['projectsStatuses_id']] ?? 1) == 1) {
+        $unavailableAssets = projectAssetClashes($project['projects_id'], blockedPeriod($project));
+        if (count($unavailableAssets) > 0) finish(true, null, ["changed" => false, "assets" => $unavailableAssets]);
+    }
 
     //set subproject status to parent project status
     $DBLIB->where("projects.instances_id", $AUTH->data['instance']['instances_id']);

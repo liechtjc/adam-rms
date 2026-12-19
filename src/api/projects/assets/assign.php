@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../apiHeadSecure.php';
 require_once __DIR__ . '/../../../common/libs/bCMS/projectFinance.php';
+require_once __DIR__ . '/../../../common/libs/bCMS/blockedPeriodStore.php';
 use Money\Currency;
 use Money\Money;
 
@@ -9,10 +10,12 @@ if (!$AUTH->instancePermissionCheck("PROJECTS:PROJECT_ASSETS:CREATE:ASSIGN_AND_U
 $DBLIB->where("projects.instances_id", $AUTH->data['instance_ids'], 'IN');
 $DBLIB->where("projects.projects_deleted", 0);
 $DBLIB->where("projects.projects_id", $_POST['projects_id']);
-$project = $DBLIB->getone("projects", ["projects_id","projects_dates_deliver_start","projects_dates_deliver_end","projects_defaultDiscount","projects_name"]);
+$project = $DBLIB->getone("projects", ["projects_id","projects_dates_use_start","projects_dates_use_end","projects_dates_deliver_start","projects_dates_deliver_end","projects_defaultDiscount","projects_name"]);
 if (!$project) finish(false,["message"=>"Project not found"]);
 
 if ($project["projects_dates_deliver_start"] == null or $project["projects_dates_deliver_end"] == null or (strtotime($project["projects_dates_deliver_start"]) >= strtotime($project["projects_dates_deliver_end"]))) finish(false,["message"=>"Please set the dates for the project before attempting to assign assets"]);
+$blockedPeriod = blockedPeriod($project);
+$blockedEnd = date("Y-m-d H:i:s", $blockedPeriod['end']);
 
 $projectFinanceHelper = new projectFinance();
 $projectFinanceCacher = new projectFinanceCacher($project['projects_id']);
@@ -35,19 +38,19 @@ elseif ($AUTH->instancePermissionCheck("PROJECTS:PROJECT_ASSETS:CREATE:ASSIGN_AL
     $DBLIB->where("(assets_linkedTo IS NULL)"); //We'll handle linked assets later in the script but for now add all assets
     $DBLIB->where("assets.instances_id", $AUTH->data['instance']['instances_id']);
 } else finish(false,["message"=>"Cannot add all assets"]);
-$DBLIB->where("(assets.assets_endDate IS NULL OR assets.assets_endDate >= '" . $project["projects_dates_deliver_end"] . "')");
+$DBLIB->where("(assets.assets_endDate IS NULL OR assets.assets_endDate >= '" . $blockedEnd . "')");
 $DBLIB->where("assets.instances_id", $AUTH->data['instance_ids'], 'IN');
 $DBLIB->where("assets_deleted", 0);
 $DBLIB->join("assetTypes","assets.assetTypes_id=assetTypes.assetTypes_id", "LEFT");
 $assetIDs = $DBLIB->get("assets", null, $assetRequiredFields);
 
 function linkedAssets($assetId,$linkCount) {
-    global $DBLIB,$assetsToProcess,$assetRequiredFields,$project,$assetsLinked;
+    global $DBLIB,$assetsToProcess,$assetRequiredFields,$blockedEnd,$assetsLinked;
     array_push($assetsLinked,$assetId);
     $DBLIB->where("assets.assets_linkedTo", $assetId);
     $DBLIB->where("assets.assets_id", $assetsLinked, "NOT IN"); // Make sure an asset is not double counted
     $DBLIB->where("assets.assets_deleted", 0);
-    $DBLIB->where("(assets.assets_endDate IS NULL OR assets.assets_endDate >= '" . $project["projects_dates_deliver_end"] . "')");
+    $DBLIB->where("(assets.assets_endDate IS NULL OR assets.assets_endDate >= '" . $blockedEnd . "')");
     $DBLIB->join("assetTypes","assets.assetTypes_id=assetTypes.assetTypes_id", "LEFT");
     $assets = $DBLIB->get("assets",null,$assetRequiredFields);
     foreach ($assets as $asset) {
@@ -66,14 +69,7 @@ foreach ($assetIDs as $asset) {
 $assetsFailed = [];
 $assetsProcessing = [];
 foreach ($assetsToProcess as $asset) {
-    $DBLIB->where("assets_id", $asset['assets_id']);
-    $DBLIB->where("assetsAssignments.assetsAssignments_deleted", 0);
-    $DBLIB->join("projects", "assetsAssignments.projects_id=projects.projects_id", "LEFT");
-    $DBLIB->join("projectsStatuses", "projects.projectsStatuses_id=projectsStatuses.projectsStatuses_id", "LEFT");
-    $DBLIB->where("projects.projects_deleted", 0);
-    $DBLIB->where("(projects.projects_id = '" . $project['projects_id'] . "' OR projectsStatuses.projectsStatuses_assetsReleased = 0)");
-    $DBLIB->where("((projects_dates_deliver_start >= '" . $project["projects_dates_deliver_start"] . "' AND projects_dates_deliver_start <= '" . $project["projects_dates_deliver_end"] . "') OR (projects_dates_deliver_end >= '" . $project["projects_dates_deliver_start"] . "' AND projects_dates_deliver_end <= '" . $project["projects_dates_deliver_end"] . "') OR (projects_dates_deliver_end >= '" . $project["projects_dates_deliver_end"] . "' AND projects_dates_deliver_start <= '" . $project["projects_dates_deliver_start"] . "'))");
-    $assignment = $DBLIB->get("assetsAssignments", null, ["assetsAssignments.projects_id"]);
+    $assignment = clashingBookings(assetBookings($asset['assets_id'], null, $project['projects_id']), $blockedPeriod);
     $flagsBlocks = assetFlagsAndBlocks($asset['assets_id']);
     if ($assignment or $flagsBlocks['COUNT']['BLOCK']>0) { //Can't assign anything with a block on it
         //It's got a clash so we can't assign it

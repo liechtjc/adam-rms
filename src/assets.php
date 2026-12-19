@@ -1,5 +1,6 @@
 <?php 
 require_once __DIR__ . '/common/headSecure.php';
+require_once __DIR__ . '/common/libs/bCMS/blockedPeriodStore.php';
 
 $scriptStartTime = microtime (true);
 
@@ -67,13 +68,15 @@ if ($SEARCH['PROJECT_ID'] and $AUTH->instancePermissionCheck("PROJECTS:PROJECT_A
     $DBLIB->where("projects.projects_deleted", 0);
     $DBLIB->where("projects.projects_dates_deliver_start",NULL,"IS NOT");
     $DBLIB->where("projects.projects_dates_deliver_end",NULL,"IS NOT");
-    $thisProject = $DBLIB->getone("projects",["projects_name", "projects_dates_deliver_start","projects_dates_deliver_end"]);
+    $thisProject = $DBLIB->getone("projects",["projects_name", "projects_dates_use_start","projects_dates_use_end","projects_dates_deliver_start","projects_dates_deliver_end"]);
     if (!$thisProject) {
         $dateStart = false;
         $dateEnd = false;
     } else {
-        $dateStart = strtotime($thisProject['projects_dates_deliver_start']);
-        $dateEnd = strtotime($thisProject['projects_dates_deliver_end']);
+        //The project's whole time away, which is what assigning to it would check
+        $blockedPeriod = blockedPeriod($thisProject);
+        $dateStart = $blockedPeriod['start'];
+        $dateEnd = $blockedPeriod['end'];
         $RETURN['PROJECT']['ID'] = $SEARCH['PROJECT_ID'];
         $RETURN['PROJECT']['NAME'] = $thisProject['projects_name'];
     }
@@ -233,18 +236,9 @@ foreach ($assets as $asset) {
     $asset['tags'] = [];
     foreach ($assetTags as $tag) {
         if ($dateStart and $dateEnd) {
-            //Check availability
-            $DBLIB->where("assets_id", $tag['assets_id']);
-            $DBLIB->where("assetsAssignments.assetsAssignments_deleted", 0);
-            $DBLIB->join("projects", "assetsAssignments.projects_id=projects.projects_id", "LEFT");
-            $DBLIB->where("projects.projects_deleted", 0);
-            $DBLIB->where("((projects_dates_deliver_start >= '" . date ("Y-m-d H:i:s",$dateStart)  . "' AND projects_dates_deliver_start <= '" . date ("Y-m-d H:i:s",$dateEnd) . "') OR (projects_dates_deliver_end >= '" . date ("Y-m-d H:i:s",$dateStart) . "' AND projects_dates_deliver_end <= '" . date ("Y-m-d H:i:s",$dateEnd) . "') OR (projects_dates_deliver_end >= '" . date ("Y-m-d H:i:s",$dateEnd) . "' AND projects_dates_deliver_start <= '" . date ("Y-m-d H:i:s",$dateStart) . "'))");
-            $DBLIB->join("projectsStatuses", "projects.projectsStatuses_id=projectsStatuses.projectsStatuses_id", "LEFT");
-            if ($RETURN['PROJECT']['ID']) {
-                // If a project is being searched for specifically then we need to check if the asset is assigned to that project or if it is assigned to another project
-                $DBLIB->where("(projectsStatuses.projectsStatuses_assetsReleased = 0 OR projects.projects_id = '" . $RETURN['PROJECT']['ID'] . "')");
-            } else $DBLIB->where("projectsStatuses.projectsStatuses_assetsReleased", 0);
-            $tag['assignment'] = $DBLIB->get("assetsAssignments", null, ["assetsAssignments.assetsAssignments_id", "assetsAssignments.projects_id", "projects.projects_name"]);
+            //Check availability. When searching for a project, its own assignments count whatever its status
+            $bookings = assetBookings($tag['assets_id'], null, $RETURN['PROJECT']['ID'] ?: null);
+            $tag['assignment'] = clashingBookings($bookings, ["start" => $dateStart, "end" => $dateEnd]);
         }
         $tag['flagsblocks'] = assetFlagsAndBlocks($tag['assets_id']);
         if ($tag['assignment'] or $tag['flagsblocks']['COUNT']['BLOCK'] > 0) $asset['countBlocked']++;
